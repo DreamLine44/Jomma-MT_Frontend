@@ -58,7 +58,25 @@ For direct cross-origin production API requests, add the deployed frontend origi
 CORS_ORIGINS=https://app.example.com
 ```
 
-For deployment, serve the frontend and API over HTTPS, set the exact deployed frontend origin in `CORS_ORIGINS`, and set `VITE_API_BASE_URL` to the HTTPS backend origin. Do not use a wildcard origin for a production deployment.
+For deployment, serve the frontend and API over HTTPS and set the exact deployed frontend origin in `CORS_ORIGINS`. When building the included Docker image with a separate backend origin, pass that HTTPS origin as `VITE_API_BASE_URL`:
+
+```bash
+docker build --build-arg VITE_API_BASE_URL=https://api.example.com -t jomma-mt-frontend .
+```
+
+Vite embeds this value into the static bundle at build time; a container runtime environment variable cannot change it afterward. Leave it blank only if the ingress/reverse proxy serving the frontend also routes `/api/v1` to the backend. The included Nginx config serves static assets and does not itself proxy API requests. Do not use a wildcard origin for a production deployment.
+
+## Deploy this service on Railway
+
+Deploy this repository as a separate Railway service using its root `Dockerfile` (not the backend repository). The Docker image builds the Vite bundle and serves it with Nginx. Nginx expands Railway's injected `PORT` at container startup, so do not set a fixed port in Railway. The image defaults to port 80 for local Docker use.
+
+1. Deploy the backend service first, then generate its public HTTPS domain.
+2. Create a Railway service from this frontend repository with the repository root as its root directory. Railway detects the capitalized `Dockerfile`.
+3. Before the frontend build, add `VITE_API_BASE_URL` to this service's Railway variables and set it to the backend origin only, for example `https://your-backend.up.railway.app` (no trailing path or `/api/v1`). The Dockerfile declares this as a build argument, and Railway makes configured variables available to Docker builds. Trigger a new deployment whenever this value changes; changing it only at runtime does not update the compiled bundle.
+4. Generate the frontend's public HTTPS domain. Add that exact origin to the backend service's `CORS_ORIGINS` variable and redeploy the backend.
+5. In Railway, configure the frontend HTTP healthcheck to request `/`. Confirm the UI loads over HTTPS, can reach the backend, and can sign in. The backend `/health` endpoint should report database readiness.
+
+The frontend is static and needs no database or secret variables. Never put admin credentials, JWT keys, or the MongoDB URI in this service. If Railway does not pass `VITE_API_BASE_URL` into the Docker build, check the build logs and confirm the variable is set for the same environment before rebuilding. A blank value uses the frontend's own origin; that only works if an external proxy routes `/api/v1` to the backend.
 
 ## Features
 

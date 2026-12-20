@@ -117,6 +117,39 @@ describe('frontend session storage', () => {
     });
   });
 
+  it('rejects a successful HTML response instead of treating it as a successful API call', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('<!doctype html><div id="root"></div>',{
+      status:200,
+      headers:{'content-type':'text/html'}
+    })));
+    await expect(api('/auth/login',{method:'POST',body:'{}'})).rejects.toMatchObject({
+      code:'UNEXPECTED_RESPONSE_TYPE',
+      status:200
+    });
+  });
+
+  it('rejects malformed or non-envelope JSON API responses', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{invalid json',{
+      status:200,
+      headers:{'content-type':'application/json'}
+    })));
+    await expect(api('/auth/login',{method:'POST',body:'{}'})).rejects.toMatchObject({
+      code:'INVALID_API_RESPONSE',
+      status:200
+    });
+  });
+
+  it('rejects JSON without the standard API envelope', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{"data":[]}',{
+      status:200,
+      headers:{'content-type':'application/json'}
+    })));
+    await expect(api('/auth/login',{method:'POST',body:'{}'})).rejects.toMatchObject({
+      code:'INVALID_API_RESPONSE',
+      status:200
+    });
+  });
+
   it('times out stalled API requests with an explicit status-check warning', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch',vi.fn((_url,{signal})=>new Promise((resolve,reject)=>{

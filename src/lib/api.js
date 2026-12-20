@@ -94,8 +94,38 @@ async function rotateToken() {
     if (error instanceof ApiError) throw error;
     throw new ApiError('Cannot reach the Jomma-MT API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
   }
-  const json = await res.json().catch(() => ({}));
+  if (!(res.headers.get('content-type') || '').toLowerCase().includes('application/json')) {
+    throw new ApiError('The API returned an unexpected response type while refreshing your session. Check the API base URL and proxy configuration.', {
+      status: res.status,
+      code: 'UNEXPECTED_RESPONSE_TYPE',
+      requestId: res.headers.get('x-request-id')
+    });
+  }
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    throw new ApiError('The API returned invalid JSON while refreshing your session.', {
+      status: res.status,
+      code: 'INVALID_API_RESPONSE',
+      requestId: res.headers.get('x-request-id')
+    });
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json) || typeof json.success !== 'boolean') {
+    throw new ApiError('The API returned an unexpected response while refreshing your session.', {
+      status: res.status,
+      code: 'INVALID_API_RESPONSE',
+      requestId: res.headers.get('x-request-id')
+    });
+  }
   if (!res.ok || !json.success) throw new ApiError(json.error?.message || 'Your session has expired. Please sign in again.', { status: res.status, code: json.error?.code || 'INVALID_REFRESH_TOKEN', requestId: json.error?.requestId || res.headers.get('x-request-id') });
+  if (typeof json.data?.accessToken !== 'string' || typeof json.data?.refreshToken !== 'string') {
+    throw new ApiError('The API returned an incomplete session refresh response.', {
+      status: res.status,
+      code: 'INVALID_API_RESPONSE',
+      requestId: res.headers.get('x-request-id')
+    });
+  }
   accessToken = json.data.accessToken;
   sessionStorage.setItem('jm_access', accessToken);
   sessionStorage.setItem('jm_refresh', json.data.refreshToken);
@@ -124,17 +154,41 @@ export async function api(path, options = {}, retry = true) {
       throw e;
     }
   }
-  const type = res.headers.get('content-type') || '';
-  if (type.includes('application/pdf')) return { blob: await res.blob(), filename: res.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || 'receipt.pdf' };
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.success === false) {
-    const message = json.error?.message || json.message ||
-      (res.status >= 500 && !type.includes('application/json')
-        ? `The API returned a non-JSON server error (HTTP ${res.status}). Check that the backend is running and the API proxy target is correct.`
-        : `Request failed (${res.status})`);
+  const type = (res.headers.get('content-type') || '').toLowerCase();
+  if (type.includes('application/pdf') && res.ok) return { blob: await res.blob(), filename: res.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || 'receipt.pdf' };
+  if (res.status === 204) return {};
+  if (!type.includes('application/json')) {
+    const message = res.status >= 500
+      ? `The API returned a non-JSON server error (HTTP ${res.status}). Check that the backend is running and the API proxy target is correct.`
+      : `The API returned an unexpected response type (HTTP ${res.status}). Check the API base URL and proxy configuration.`;
     throw new ApiError(message, {
       status: res.status,
-      code: json.error?.code || (res.status >= 500 && !type.includes('application/json') ? 'NON_JSON_SERVER_ERROR' : 'REQUEST_FAILED'),
+      code: res.status >= 500 ? 'NON_JSON_SERVER_ERROR' : 'UNEXPECTED_RESPONSE_TYPE',
+      requestId: res.headers.get('x-request-id')
+    });
+  }
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    throw new ApiError('The API returned invalid JSON. Check the backend response and API proxy configuration.', {
+      status: res.status,
+      code: 'INVALID_API_RESPONSE',
+      requestId: res.headers.get('x-request-id')
+    });
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json) || typeof json.success !== 'boolean') {
+    throw new ApiError('The API returned an unexpected JSON response. Check that the API base URL points to the Jomma-MT backend.', {
+      status: res.status,
+      code: 'INVALID_API_RESPONSE',
+      requestId: res.headers.get('x-request-id')
+    });
+  }
+  if (!res.ok || json.success === false) {
+    const message = json.error?.message || json.message || `Request failed (${res.status})`;
+    throw new ApiError(message, {
+      status: res.status,
+      code: json.error?.code || 'REQUEST_FAILED',
       requestId: json.error?.requestId || res.headers.get('x-request-id')
     });
   }
