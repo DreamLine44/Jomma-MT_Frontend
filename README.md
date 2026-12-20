@@ -34,7 +34,7 @@ A separate React + Vite frontend for the Jomma-MT v1.7.0 backend. The frontend i
    npm run dev
    ```
 
-5. Open `http://localhost:5173` for same-computer development. The app allows HTTP only on loopback addresses (`localhost` and `127.0.0.1`); it blocks login and API requests over plain HTTP on LAN/public addresses.
+5. Open `http://localhost:5173` for same-computer development. The dev server binds to `127.0.0.1` by default. The app allows HTTP only on loopback addresses (`localhost` and `127.0.0.1`); it blocks login and API requests over plain HTTP on LAN/public addresses.
 
 ### Secure LAN development
 
