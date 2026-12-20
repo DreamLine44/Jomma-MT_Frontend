@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, clearSession, createIdempotencyKey, get, isSecureApiTransport, post, saveSession, cachedUser } from './api';
+
+describe('frontend session storage', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('stores and retrieves the authenticated user', () => {
+    saveSession({
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      user: { id: '507f1f77bcf86cd799439011', name: 'Test User', role: 'CUSTOMER' }
+    });
+
+    expect(sessionStorage.getItem('jm_access')).toBe('access');
+    expect(sessionStorage.getItem('jm_refresh')).toBe('refresh');
+    expect(cachedUser()).toEqual({ id: '507f1f77bcf86cd799439011', name: 'Test User', role: 'CUSTOMER' });
+  });
+
+  it('clears all session keys', () => {
+    saveSession({
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      user: { id: '507f1f77bcf86cd799439011', name: 'Test User', role: 'CUSTOMER' }
+    });
+    clearSession();
+
+    expect(sessionStorage.getItem('jm_access')).toBeNull();
+    expect(sessionStorage.getItem('jm_refresh')).toBeNull();
+    expect(sessionStorage.getItem('jm_user')).toBeNull();
+  });
+
+  it('keeps refresh credentials after transient API failure during token rotation', async () => {
+    saveSession({
+      accessToken:'access',
+      refreshToken:'refresh',
+      user:{id:'507f1f77bcf86cd799439011',name:'Test User',role:'CUSTOMER'}
+    });
+    const unauthorized=new Response(JSON.stringify({success:false,error:{message:'Access token expired.'}}),{
+      status:401,
+      headers:{'content-type':'application/json'}
+    });
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(unauthorized).mockRejectedValueOnce(new TypeError('Network unavailable')));
+    await expect(api('/private')).rejects.toMatchObject({code:'API_UNREACHABLE'});
+    expect(sessionStorage.getItem('jm_refresh')).toBe('refresh');
+  });
+
+  it('keeps a caller-provided idempotency key on retry-safe mutations', async () => {
+    const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({success:true,data:{id:'transfer-1'}}),{status:201,headers:{'content-type':'application/json'}}));
+    vi.stubGlobal('fetch',fetchMock);
+    await post('/transfers',{recipientName:'Test'},'stable-retry-key');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/transfers');
+    expect(fetchMock.mock.calls[0][1].headers.get('Idempotency-Key')).toBe('stable-retry-key');
+  });
+
+  it('coalesces concurrent identical GET requests', async () => {
+    const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({success:true,data:[]}),{status:200,headers:{'content-type':'application/json'}}));
+    vi.stubGlobal('fetch',fetchMock);
+    const [first,second]=await Promise.all([get('/notifications'),get('/notifications')]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(second);
+  });
+
+  it('sends the selected language with API requests', async () => {
+    const stored = new Map([['jm_language', 'es']]);
+    const originalStorage = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', { configurable:true, value:{ getItem:key=>stored.get(key)??null } });
+    try {
+      const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({success:true,data:[]}),{status:200,headers:{'content-type':'application/json'}}));
+      vi.stubGlobal('fetch',fetchMock);
+      await api('/health');
+      expect(fetchMock.mock.calls[0][1].headers.get('Accept-Language')).toBe('es');
+    } finally {
+      if (originalStorage) Object.defineProperty(window, 'localStorage', originalStorage);
+      else delete window.localStorage;
+    }
+  });
+
+  it('returns a useful API-unreachable error instead of a raw fetch failure', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(api('/health')).rejects.toMatchObject({
+      code:'API_UNREACHABLE',
+      message:'Cannot reach the Jomma-MT API. Check that the backend is running and reachable.'
+    });
+  });
+
+  it('only treats HTTPS or loopback API origins as secure', () => {
+    expect(isSecureApiTransport('/api/v1', { protocol:'http:', hostname:'localhost', origin:'http://localhost:5173' })).toBe(true);
+    expect(isSecureApiTransport('/api/v1', { protocol:'http:', hostname:'127.0.0.1', origin:'http://127.0.0.1:5173' })).toBe(true);
+    expect(isSecureApiTransport('/api/v1', { protocol:'http:', hostname:'172.16.5.177', origin:'http://172.16.5.177:5173' })).toBe(false);
+    expect(isSecureApiTransport('/api/v1', { protocol:'https:', hostname:'app.example.com', origin:'https://app.example.com' })).toBe(true);
+    expect(isSecureApiTransport('http://api.example.com/api/v1', { protocol:'https:', hostname:'app.example.com', origin:'https://app.example.com' })).toBe(false);
+    expect(isSecureApiTransport('https://api.example.com/api/v1', { protocol:'http:', hostname:'172.16.5.177', origin:'http://172.16.5.177:5173' })).toBe(false);
+  });
+
+  it('preserves the server request ID when an API request fails', async () => {
+    const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success:false,
+      error:{code:'INTERNAL_ERROR',message:'An unexpected server error occurred.',requestId:'request-123'}
+    }),{status:500,headers:{'content-type':'application/json','x-request-id':'request-123'}}));
+    vi.stubGlobal('fetch',fetchMock);
+    await expect(api('/auth/login',{method:'POST',body:'{}'})).rejects.toMatchObject({
+      status:500,
+      requestId:'request-123'
+    });
+  });
+
+  it('explains non-JSON proxy failures instead of showing an unhelpful status', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('<html>proxy error</html>',{
+      status:500,
+      headers:{'content-type':'text/html'}
+    })));
+    await expect(api('/auth/login',{method:'POST',body:'{}'})).rejects.toMatchObject({
+      code:'NON_JSON_SERVER_ERROR',
+      message:'The API returned a non-JSON server error (HTTP 500). Check that the backend is running and the API proxy target is correct.'
+    });
+  });
+
+  it('times out stalled API requests with an explicit status-check warning', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch',vi.fn((_url,{signal})=>new Promise((resolve,reject)=>{
+      signal.addEventListener('abort',()=>{const error=new Error('aborted');error.name='AbortError';reject(error);});
+    })));
+    const request=api('/health');
+    const rejection=expect(request).rejects.toMatchObject({
+      code:'API_TIMEOUT',
+      message:'The API request timed out. Refresh to confirm the latest data or transaction status before trying again.'
+    });
+    await vi.advanceTimersByTimeAsync(20000);
+    await rejection;
+  });
+
+  it('creates a non-empty idempotency key in local browser contexts', () => {
+    expect(createIdempotencyKey()).toMatch(/^[a-zA-Z0-9-]+$/);
+  });
+});
