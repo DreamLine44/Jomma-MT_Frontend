@@ -289,7 +289,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
         {activePage==='Ledger'&&<Ledger data={data} pagination={pagination.ledger} onPageChange={next=>changePage('ledger',next)}/>}
         {activePage==='Audit Trail'&&<Audit data={data} pagination={pagination.audit} onPageChange={next=>changePage('audit',next)}/>}
         {activePage==='Notifications'&&<Notifications data={data} run={run} pagination={pagination.notifications} onPageChange={next=>changePage('notifications',next)}/>}
-        {activePage==='Account Security'&&<ChangePassword onChanged={onPasswordChanged}/>}
+        {activePage==='Account Security'&&<ChangePassword user={user} onChanged={onPasswordChanged} onProfileUpdated={profile=>{onUserUpdate(profile);sessionStorage.setItem('jm_user',JSON.stringify(profile));}}/>}
       </>}
       <footer className="page-footer"><span>© {new Date().getFullYear()} Jomma-MT</span><span>Financial records are traceable and access-controlled.</span><span>Version 1.0.0</span></footer>
       </div>
@@ -489,12 +489,34 @@ function Notifications({data,run,pagination,onPageChange}){
     </div>}
   </section></Localized>;
 }
-function ChangePassword({onChanged}) {
+function ChangePassword({user,onChanged,onProfileUpdated}) {
+  const [name,setName]=useState(user.name||'');
+  const [profileBusy,setProfileBusy]=useState(false);
+  const [profileError,setProfileError]=useState('');
+  const [profileNotice,setProfileNotice]=useState('');
   const [currentPassword,setCurrentPassword]=useState('');
   const [newPassword,setNewPassword]=useState('');
   const [confirmPassword,setConfirmPassword]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const saveProfile=async e=>{
+    e.preventDefault();
+    setProfileError('');
+    setProfileNotice('');
+    const cleanName=name.trim();
+    if(!cleanName||cleanName.length>100)return setProfileError('Provide a name of 1–100 characters.');
+    setProfileBusy(true);
+    try {
+      const response=await patch('/auth/profile',{name:cleanName});
+      onProfileUpdated(response.data);
+      setName(response.data.name);
+      setProfileNotice('Your profile name was updated.');
+    } catch (err) {
+      setProfileError(err.message);
+    } finally {
+      setProfileBusy(false);
+    }
+  };
   const submit=async e=>{
     e.preventDefault();
     setError('');
