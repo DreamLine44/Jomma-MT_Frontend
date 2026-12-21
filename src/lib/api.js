@@ -155,7 +155,10 @@ export async function api(path, options = {}, retry = true) {
     }
   }
   const type = (res.headers.get('content-type') || '').toLowerCase();
-  if (type.includes('application/pdf') && res.ok) return { blob: await res.blob(), filename: res.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || 'receipt.pdf' };
+  if ((type.includes('application/pdf') || type.includes('text/csv') || type.includes('application/zip')) && res.ok) {
+    const defaultFilename = type.includes('text/csv') ? 'transactions.csv' : type.includes('application/zip') ? 'receipts.zip' : 'receipt.pdf';
+    return { blob: await res.blob(), filename: res.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || defaultFilename };
+  }
   if (res.status === 204) return {};
   if (!type.includes('application/json')) {
     const message = res.status >= 500

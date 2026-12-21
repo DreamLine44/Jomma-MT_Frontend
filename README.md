@@ -20,13 +20,13 @@ A separate React + Vite frontend for the Jomma-MT v1.7.0 backend. The frontend i
    npm install
    ```
 
-3. Copy `.env.example` to `.env` and set the backend origin:
+3. For local development, you can leave `VITE_API_BASE_URL` unset or blank. Vite proxies `/api/v1` to `http://127.0.0.1:5000`; set `JOMMA_API_PROXY_TARGET` if your backend listens elsewhere. If you build a production bundle locally, set `VITE_API_BASE_URL` to the backend origin (without `/api/v1`), or leave it blank only when your deployment routes `/api/v1` to the backend:
 
    ```env
    VITE_API_BASE_URL=
    ```
 
-   The frontend appends `/api/v1` automatically. Vite proxies local development API requests to `http://127.0.0.1:5000`; set `JOMMA_API_PROXY_TARGET` if your backend listens elsewhere. For production, set `VITE_API_BASE_URL` to the backend origin (without `/api/v1`).
+   The frontend appends `/api/v1` automatically. `VITE_API_BASE_URL` is public configuration embedded in the built frontend, not a place for passwords, tokens, or other secrets.
 
 4. Start the frontend:
 
