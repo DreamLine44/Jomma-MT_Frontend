@@ -45,7 +45,7 @@ function Icon({ icon:IconComp, size=18 }) { return <IconComp size={size} strokeW
 function Badge({ value }) {
   const { t } = useI18n();
   const key = String(value||'').toUpperCase();
-  const tone = ['PAID','CONFIRMED','ACTIVE','APPROVED'].includes(key) ? 'green' : ['PENDING','PENDING APPROVAL','INVITATION PENDING','PENDING_APPROVAL','PENDING_CONFIRMATION','ASSIGNED','PROCESSING','ON_HOLD','DISPUTED','STALE'].includes(key) ? 'amber' : ['REJECTED','CANCELLED','SUSPENDED','DISABLED'].includes(key) ? 'red' : 'neutral';
+  const tone = ['PAID','CONFIRMED','ACTIVE','APPROVED'].includes(key) ? 'green' : ['PENDING','PENDING APPROVAL','PENDING ACTIVATION','INVITATION PENDING','PENDING_APPROVAL','PENDING_CONFIRMATION','ASSIGNED','PROCESSING','ON_HOLD','DISPUTED','STALE'].includes(key) ? 'amber' : ['REJECTED','CANCELLED','SUSPENDED','DISABLED'].includes(key) ? 'red' : 'neutral';
   return <Localized><span className={`badge ${tone}`}><i />{t(key.replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()) || 'Unknown')}</span></Localized>;
 }
 function Button({ children, variant='primary', size='', onClick, disabled=false, type='button', icon:IconComp }) { return <button type={type} disabled={disabled} onClick={onClick} className={`btn ${variant} ${size}`}>{IconComp && <Icon icon={IconComp} size={16}/ >}{children}</button>; }
@@ -105,7 +105,7 @@ function Login({ onLogin }) {
         <div className="auth-language-row"><LanguageToggle/></div>
         {!secureTransport&&<div className="security-warning" role="alert"><ShieldCheck size={18}/><span>This page is using an insecure HTTP connection. Sign-in and API requests are disabled so credentials are not sent over the network. Open this site using trusted HTTPS, or use localhost on this computer.</span></div>}
         {mode==='invite'&&<>
-          <div className="auth-kicker">TEAM INVITATION</div><h1>Set up your account.</h1><p className="muted">Choose a password to accept your invitation. An administrator will approve your account before you can access the workspace.</p>
+          <div className="auth-kicker">TEAM INVITATION</div><h1>Set up your account.</h1><p className="muted">Choose a strong password to accept the invitation. This change activates the account and unlocks the workspace.</p>
           <form onSubmit={acceptInvitation} className="auth-form"><Field label="New password"><input autoComplete="new-password" type="password" minLength={12} maxLength={72} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></Field><Field label="Confirm new password"><input autoComplete="new-password" type="password" minLength={12} maxLength={72} required value={confirmNewPassword} onChange={e=>setConfirmNewPassword(e.target.value)}/></Field>{error&&<div className="error-box"><AlertTriangle size={18}/><span>{error}</span></div>}<Button type="submit" disabled={busy||!secureTransport}>{busy?'Accepting invitation…':'Accept invitation'}</Button><button type="button" className="text-link auth-reset-link" onClick={leaveInvitation}>Back to sign in</button></form>
         </>}
         {mode==='login'&&<>
@@ -119,7 +119,7 @@ function Login({ onLogin }) {
           </form>
         </>}
         {mode==='reset-request'&&<>
-          <div className="auth-kicker">ACCOUNT RECOVERY</div><h1>Reset password.</h1><p className="muted">Enter your account email. Reset instructions will be sent if the account is active.</p>
+          <div className="auth-kicker">ACCOUNT RECOVERY</div><h1>Reset password.</h1><p className="muted">Enter your account email. Reset instructions will be sent for active or pending accounts.</p>
           <form onSubmit={requestReset} className="auth-form"><Field label="Email address"><input autoComplete="email" type="email" required value={resetEmail} onChange={e=>setResetEmail(e.target.value)}/></Field>{error&&<div className="error-box"><AlertTriangle size={18}/>{error}</div>}<Button type="submit" disabled={busy||!secureTransport}>{busy?'Requesting…':'Send reset instructions'}</Button><button type="button" className="text-link auth-reset-link" onClick={()=>setMode('login')}>Back to sign in</button></form>
         </>}
         {mode==='reset-confirm'&&<>
@@ -286,7 +286,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     {mobileOpen&&<div className="mobile-scrim" onClick={()=>setMobileOpen(false)}/>}
     <main className={`main-area ${sidebarCollapsed?'sidebar-collapsed':''}`}><header className="topbar"><div className="top-left"><button className="sidebar-toggle icon-btn" aria-label={mobileOpen?t('Close navigation'):t('Open navigation')} aria-expanded={mobileOpen} onClick={()=>setMobileOpen(open=>!open)}><Menu/></button><div className="breadcrumbs">Workspace <span>/</span> <b>{heading}</b></div></div>    <div className="top-actions"><LanguageToggle/><div className="support-menu" ref={supportMenuRef}><button className="support-menu-trigger" aria-label="Help and support" aria-haspopup="dialog" aria-expanded={supportMenuOpen} onClick={()=>setSupportMenuOpen(open=>!open)}><CircleHelp size={15}/><span>Help</span></button>{supportMenuOpen&&<div className="support-popover" role="dialog" aria-label="Workspace support"><div className="support-popover-icon"><CircleHelp size={18}/></div><div><b>Need assistance?</b><p>Contact your system administrator for account or access support.</p></div></div>}</div><div className="secure-pill"><ShieldCheck size={14}/> Secure workspace</div>{isApproved&&<button className="icon-btn notification-btn" onClick={()=>setPage('Notifications')} title="Notifications"><Bell size={19}/>{unread>0&&<i/>}</button>}<div className="top-divider"/><div className="profile-menu" ref={profileMenuRef}><button className="top-profile" aria-label={t('Account menu')} aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={()=>setProfileMenuOpen(open=>!open)}><div className="avatar small">{(user.name||'U').slice(0,1).toUpperCase()}</div><div><b>{user.name}</b><small>{roleLabel(role)}</small></div><ChevronDown size={15}/></button>{profileMenuOpen&&<div className="profile-menu-items" role="menu"><button role="menuitem" onClick={()=>{setPage('Account Security');setProfileMenuOpen(false);}}><ShieldCheck size={16}/> Account security</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);onLogout();}}><LogOut size={16}/> Sign out</button></div>}</div></div></header>
       <div className="content-area"><div className="page-heading"><div><div className="eyebrow">{activePage==='Overview'?'GOOD TO SEE YOU':`JOMMA-MT / ${activePage.toUpperCase()}`}</div><h1>{activePage==='Overview'?`Good ${new Date().getHours()<12?'morning':new Date().getHours()<18?'afternoon':'evening'}, ${firstName(user.name)}.`:activePage}</h1><p>{pageDescription(activePage,role)}</p></div><div className="heading-actions"><Button variant="secondary" size="small" icon={RefreshCw} onClick={refreshWorkspace}>Refresh</Button>{isApproved&&activePage==='Transfers'&&(isCustomer||isAgent||(isAdmin&&can('TRANSFERS_CREATE')))&&<Button size="small" icon={Plus} onClick={()=>setModal('transfer')}>New transfer</Button>}</div></div>
-      {!isApproved&&<div className="approval-notice" role="status"><ShieldCheck size={19}/><div><b>Account awaiting administrator approval</b><p>You can sign in and change your password, but you cannot create or process transactions until an administrator approves your account. Refresh this page after approval to unlock transactions.</p></div></div>}
+      {!isApproved&&<div className="approval-notice" role="status"><ShieldCheck size={19}/><div><b>Activate your account</b><p>Sign in with the email and initial password provided by your administrator, then change your password. Changing the password activates this account and unlocks the workspace.</p></div></div>}
       {loadErrors.length>0&&<div className="load-error" role="alert"><div><b>Some workspace information could not be loaded.</b><p>{loadErrors.map(error=>`${error.path}: ${error.message}${error.requestId?` (Reference ID: ${error.requestId})`:''}`).join(' · ')}</p></div><Button variant="secondary" size="small" onClick={()=>setRefreshKey(k=>k+1)}>Try again</Button></div>}
       {loading?<div className="skeleton-grid" aria-label="Loading workspace data"><div/><div/><div/><div/><div/></div>:<>
         {pendingKeys.size>0&&<div className="data-refreshing" role="status" aria-live="polite">Updating workspace data…</div>}
@@ -419,17 +419,17 @@ function Team({data,isSuper,canWrite,setModal,setSelected,run,onInvitationCreate
   const openEdit=member=>{setSelected(member);setModal('edit-pending-user');};
   return <Localized><div className="stack-lg">
     <section className="panel pending-accounts-panel">
-      <div className="panel-head"><div><h3>Pending member approvals</h3><p>Review and manage accounts awaiting approval. Pending members cannot transact.</p></div><span className="result-count">{pendingCount} awaiting approval</span></div>
-      <Table columns={['MEMBER','ROLE','INVITATION','CREATED','ACTIONS']} rows={pendingUsers} pagination={pendingPagination} onPageChange={onPendingPageChange} empty={{title:'No pending members',text:'New accounts awaiting approval will appear here.'}} renderRow={member=><tr key={member._id}>
+      <div className="panel-head"><div><h3>Pending member activation</h3><p>Review and manage accounts waiting for the member to change the initial password. Administrators cannot approve these accounts.</p></div><span className="result-count">{pendingCount} awaiting activation</span></div>
+      <Table columns={['MEMBER','ROLE','INVITATION','CREATED','ACTIONS']} rows={pendingUsers} pagination={pendingPagination} onPageChange={onPendingPageChange} empty={{title:'No pending members',text:'New accounts awaiting activation will appear here.'}} renderRow={member=><tr key={member._id}>
         <td><div className="person-cell"><div className="avatar small">{(member.name||'U')[0]}</div><div><b>{member.name}</b><small>{member.email}</small>{member.phone&&<small>{member.phone}</small>}</div></div></td>
         <td><span className="role-pill">{roleLabel(member.role)}</span></td>
-        <td><Badge value={member.invitationAccepted===false?'INVITATION PENDING':'PENDING APPROVAL'}/></td>
+        <td><Badge value={member.invitationAccepted===false?'INVITATION PENDING':'PENDING ACTIVATION'}/></td>
         <td>{date(member.createdAt)}</td>
         <td><div className="row-actions">{canWrite&&<>
           <button className="mini-action" title="Edit pending member" aria-label={`Edit ${member.name}`} onClick={()=>openEdit(member)}><Pencil size={15}/></button>
           {member.invitationAccepted===false
             ? <button className="mini-action" title="Resend invitation" aria-label={`Resend invitation to ${member.name}`} onClick={()=>resendInvitation(member)}><Mail size={15}/></button>
-            : <button className="mini-action success" title="Approve member" aria-label={`Approve ${member.name}`} onClick={()=>openStatus(member)}><Check size={15}/></button>}
+            : null}
           <button className="mini-action danger" title={member.invitationAccepted===false?'Cancel invitation':'Cancel pending member'} aria-label={`Cancel ${member.name}`} onClick={()=>openStatus(member)}><Ban size={15}/></button>
         </>}</div></td>
       </tr>}/>
@@ -438,7 +438,7 @@ function Team({data,isSuper,canWrite,setModal,setSelected,run,onInvitationCreate
       <div className="panel-head"><div><h3>All team accounts</h3><p>Manage team accounts, role access and administrator permissions.</p></div>{canWrite&&<Button size="small" icon={Plus} onClick={()=>setModal('user')}>Add team member</Button>}</div>
       <Table columns={['TEAM MEMBER','ROLE','STATUS','JOINED','ACCESS']} rows={users} pagination={pagination} onPageChange={onPageChange} empty={{title:'No team accounts',text:'Create an agent or administrator account to get started.'}} renderRow={u=><tr key={u._id}>
         <td><div className="person-cell"><div className="avatar small">{(u.name||'U')[0]}</div><div><b>{u.name}</b><small>{u.email}</small></div></div></td>
-        <td><span className="role-pill">{roleLabel(u.role)}</span></td><td><Badge value={u.status==='PENDING'?(u.invitationAccepted===false?'INVITATION PENDING':'PENDING APPROVAL'):u.status}/></td><td>{date(u.createdAt)}</td>
+        <td><span className="role-pill">{roleLabel(u.role)}</span></td><td><Badge value={u.status==='PENDING'?(u.invitationAccepted===false?'INVITATION PENDING':'PENDING ACTIVATION'):u.status}/></td><td>{date(u.createdAt)}</td>
         <td><div className="row-actions">
           {canWrite&&u.status==='DISABLED'&&u.invitationAccepted===false&&<button className="mini-action" title="Resend invitation" aria-label={`Resend invitation to ${u.name}`} onClick={()=>resendInvitation(u)}><Mail size={15}/></button>}
           {canWrite&&u.role!=='SUPER_ADMIN'&&u.status!=='PENDING'&&u.invitationAccepted!==false&&<button className="mini-action" title="Change account status" aria-label={`Change account status for ${u.name}`} onClick={()=>openStatus(u)}><SlidersHorizontal size={15}/></button>}
@@ -554,6 +554,7 @@ function Notifications({data,run,pagination,onPageChange}){
 }
 function ChangePassword({user,onChanged,onProfileUpdated}) {
   const [name,setName]=useState(user.name||'');
+  const [phone,setPhone]=useState(user.phone||'');
   const [profileBusy,setProfileBusy]=useState(false);
   const [profileError,setProfileError]=useState('');
   const [profileNotice,setProfileNotice]=useState('');
@@ -562,6 +563,9 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
   const [confirmPassword,setConfirmPassword]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [activationBusy,setActivationBusy]=useState(false);
+  const [activationError,setActivationError]=useState('');
+  const [activationNotice,setActivationNotice]=useState('');
   const saveProfile=async e=>{
     e.preventDefault();
     if(profileBusy)return;
@@ -569,16 +573,35 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
     setProfileNotice('');
     const cleanName=name.trim();
     if(!cleanName||cleanName.length>100)return setProfileError('Provide a name of 1–100 characters.');
+    const cleanPhone=phone.trim();
+    if(cleanPhone.length>30)return setProfileError('Phone number must be 30 characters or fewer.');
+    if(cleanPhone&&!/^[+0-9() .-]*$/.test(cleanPhone))return setProfileError('Phone number can contain only numbers and + ( ) . - characters.');
     setProfileBusy(true);
     try {
-      const response=await patch('/auth/profile',{name:cleanName});
+      const response=await patch('/auth/profile',{name:cleanName,phone:cleanPhone});
       onProfileUpdated(response.data);
       setName(response.data.name);
+      setPhone(response.data.phone||'');
       setProfileNotice('Your profile name was updated.');
     } catch (err) {
       setProfileError(err.message);
     } finally {
       setProfileBusy(false);
+    }
+  };
+  const activate=async()=>{
+    if(activationBusy)return;
+    setActivationError('');
+    setActivationNotice('');
+    setActivationBusy(true);
+    try{
+      const response=await post('/auth/activate');
+      onProfileUpdated(response.data);
+      setActivationNotice('Account activated. You can now use the workspace.');
+    }catch(err){
+      setActivationError(err.requestId?`${err.message} Request ID: ${err.requestId}`:err.message);
+    }finally{
+      setActivationBusy(false);
     }
   };
   const submit=async e=>{
@@ -599,12 +622,13 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
       setBusy(false);
     }
   };
-  return <Localized><div className="stack-lg"><section className="panel security-panel"><div className="panel-head"><div><h3>Profile details</h3><p>Update the name displayed in your workspace.</p></div></div><form className="modal-form" onSubmit={saveProfile}>
+  return <Localized><div className="stack-lg">{user.status==='PENDING'&&<section className="panel security-panel"><div className="panel-head"><div><h3>Activate account</h3><p>Confirm that you are ready to use this workspace. Changing your password is recommended but optional.</p></div></div><div className="modal-form"><div className="info-note"><ShieldCheck size={16}/> Activation makes your account active. The administrator will not approve it for you.</div>{activationError&&<div className="error-box" role="alert"><AlertTriangle size={16}/>{activationError}</div>}{activationNotice&&<div className="info-note" role="status"><CheckCircle2 size={16}/>{activationNotice}</div>}<div className="modal-actions"><Button type="button" disabled={activationBusy} onClick={activate}>{activationBusy?'Activating…':'Activate account'}</Button></div></div></section>}<section className="panel security-panel"><div className="panel-head"><div><h3>Profile details</h3><p>Update the name and phone number shown for your account.</p></div></div><form className="modal-form" onSubmit={saveProfile}>
     <Field label="Display name"><input type="text" autoComplete="name" minLength={1} maxLength={100} required value={name} onChange={e=>setName(e.target.value)}/></Field>
+    <Field label="Phone number"><input type="tel" autoComplete="tel" maxLength={30} pattern="[+0-9() .-]*" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="+220 …"/></Field>
     <Field label="Email address"><input type="email" value={user.email} disabled readOnly/></Field>
     {profileError&&<div className="error-box"><AlertTriangle size={16}/>{profileError}</div>}
     {profileNotice&&<div className="info-note" role="status"><CheckCircle2 size={16}/>{profileNotice}</div>}
-    <div className="modal-actions"><Button type="submit" disabled={profileBusy}>{profileBusy?'Saving…':'Save profile name'}</Button></div>
+    <div className="modal-actions"><Button type="submit" disabled={profileBusy}>{profileBusy?'Saving…':'Save profile details'}</Button></div>
   </form></section><section className="panel security-panel"><div className="panel-head"><div><h3>Password and session security</h3><p>Changing your password revokes all existing sessions.</p></div></div><form className="modal-form" onSubmit={submit}>
     <Field label="Current password"><input type="password" autoComplete="current-password" required value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)}/></Field>
     <Field label="New password"><input type="password" autoComplete="new-password" minLength={12} maxLength={72} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></Field>
@@ -614,7 +638,14 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
   </form></section></div></Localized>;
 }
 function ActionModal({kind,selected,data,user,busy,close,run}){
-  const [form,setForm]=useState({});const [error,setError]=useState('');const [confirmed,setConfirmed]=useState(false);const idempotencyKey=useRef(createIdempotencyKey());const modalRun=(fn,options)=>run(fn,{...options,throwOnError:true});const change=(k,v)=>setForm(p=>({...p,[k]:v}));
+  const [form,setForm]=useState(kind==='edit-pending-user'?{
+    name:selected?.name||'',
+    email:selected?.email||'',
+    phone:selected?.phone||'',
+    password:'',
+    passwordConfirm:'',
+    reason:''
+  }:{});const [error,setError]=useState('');const [confirmed,setConfirmed]=useState(false);const idempotencyKey=useRef(createIdempotencyKey());const modalRun=(fn,options)=>run(fn,{...options,throwOnError:true});const change=(k,v)=>setForm(p=>({...p,[k]:v}));
   const agents=[...(data.users||[]).filter(u=>u.role==='AGENT'&&u.status==='ACTIVE'),...(data.summary||[]).map(x=>({...x.agent,_id:x.agent?.id})).filter(a=>a._id&&a.status==='ACTIVE')].filter((a,i,all)=>all.findIndex(x=>String(x._id)===String(a._id))===i);
   const submit=async e=>{e.preventDefault();if(busy)return;setError('');try{
     if(kind==='transfer'){
@@ -641,15 +672,29 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
       if(passwordError)throw new Error(passwordError);
       const body={name:cleanName,email:cleanEmail,phone:cleanPhone,role:form.role,password:initialPassword};
       if(user.role==='SUPER_ADMIN'&&form.role==='ADMIN')body.permissions=form.permissions||[];
-      await modalRun(()=>post('/users',body),{resetPages:['users','pendingUsers'],successMessage:'Member created and awaiting approval.'});
+      await modalRun(()=>post('/users',body),{resetPages:['users','pendingUsers'],successMessage:'Member created; awaiting self-activation.'});
     }
     else if(kind==='edit-pending-user') {
       const emailChanged=String(form.email||'').trim().toLowerCase()!==selected?.email;
+      const cleanName=String(form.name||'').trim();
+      const cleanEmail=String(form.email||'').trim().toLowerCase();
+      const cleanPhone=String(form.phone||'').trim();
+      if(!cleanName||cleanName.length>100)throw new Error('Enter a full name of 1–100 characters.');
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)||cleanEmail.length>254)throw new Error('Enter a valid email address.');
+      if(cleanPhone&&!/^[+0-9() .-]*$/.test(cleanPhone))throw new Error('Phone number can contain only numbers and + ( ) . - characters.');
+      if(cleanPhone.length>30)throw new Error('Phone number must be 30 characters or fewer.');
+      if(String(form.reason||'').trim().length<5)throw new Error('Provide a reason of at least 5 characters.');
+      if(form.password||form.passwordConfirm){
+        if(form.password!==form.passwordConfirm)throw new Error('New password values do not match.');
+        const passwordError=initialPasswordPolicyError(form.password||'');
+        if(passwordError)throw new Error(passwordError);
+      }
       await modalRun(()=>patch(`/users/${selected._id}`,{
-        name:form.name,
-        email:form.email,
-        phone:form.phone||'',
-        reason:form.reason
+        name:cleanName,
+        email:cleanEmail,
+        phone:cleanPhone,
+        reason:form.reason,
+        ...(form.password?{password:form.password,passwordConfirm:form.passwordConfirm}:{})
       }),{
         resetPages:['users','pendingUsers'],
         successMessage:emailChanged&&selected?.invitationAccepted===false
@@ -668,7 +713,7 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
       const cancelling=isPending&&form.status==='DISABLED';
       await modalRun(()=>patch(`/users/${selected._id}/status`,{status:form.status,reason:form.reason}),{
         resetPages:isPending?['users','pendingUsers']:['users'],
-        successMessage:cancelling?'Pending member cancelled.':form.status==='ACTIVE'?'Member approved.':'Account status updated.'
+        successMessage:cancelling?'Pending member cancelled.':'Account status updated.'
       });
     }
     else if(kind==='permissions') await modalRun(()=>patch(`/users/${selected._id}/permissions`,{permissions:form.permissions||[],reason:form.reason}));
@@ -686,14 +731,14 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     {kind==='funding'&&<><div className="form-grid">{select('Agent','agentId',agents.map(a=>({value:a._id,label:a.name+' · '+a.email})))}{select('Currency','currency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{field('Funding amount','amount',{type:'number',step:'0.01',min:'0.01',required:true,placeholder:'0.00'})}</div>{field('Note (optional)','note',{maxLength:500,placeholder:'Reference or internal note'})}<div className="warning-note"><AlertTriangle size={16}/> This creates a pending record only. The agent must confirm or dispute it before any wallet credit occurs.</div></>}
     {kind==='assign'&&<>{select('Active recipient agent','agentId',agents.map(a=>({value:a._id,label:a.name+' · '+a.email})))}<div className="info-note"><Wallet size={16}/> {selected?.payoutCurrency} {money(selected?.payoutAmountMinor,selected?.payoutCurrency)} will be reserved from the selected agent's available wallet balance.</div></>}
     {kind==='payout'&&<><div className="payout-summary"><span>TRANSFER REFERENCE</span><b>{selected?.reference}</b><span>AMOUNT TO PAY</span><strong>{money(selected?.payoutAmountMinor,selected?.payoutCurrency)}</strong></div>{field('Recipient name on approved transfer','recipientName',{required:true,defaultValue:selected?.recipientName,placeholder:selected?.recipientName})}{field('Recipient phone on approved transfer','recipientPhone',{required:true,defaultValue:selected?.recipientPhone,placeholder:selected?.recipientPhone})}{field('Payout note (optional)','payoutNote',{maxLength:500,placeholder:'Optional note'})}<label className="check-row"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>I physically checked the recipient's name and phone against the live approved transfer. The details match exactly.</span></label><div className="warning-note"><AlertTriangle size={16}/> A receipt is a reference record, not authorization to pay. Only proceed after verifying the live transfer in Jomma-MT.</div></>}
-    {kind==='user'&&<><div className="form-grid">{field('Full name','name',{required:true,minLength:1,maxLength:100,placeholder:'Team member name'})}{field('Email address','email',{type:'email',maxLength:254,required:true,placeholder:'name@example.com'})}{field('Phone number','phone',{type:'tel',maxLength:30,pattern:'[+0-9() .-]*',placeholder:'+220 …'})}{select('Account role','role',[{value:'AGENT',label:'Agent'},{value:'CUSTOMER',label:'Customer'},...(user.role==='SUPER_ADMIN'?[{value:'ADMIN',label:'Administrator'}]:[])],{required:true})}{field('Initial password','password',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'At least 7 characters'})}{field('Confirm initial password','passwordConfirm',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'Re-enter initial password'})}</div><p className="field-note">The member can sign in using this email and initial password, then change the password anytime. Use at least 7 characters including a letter; maximum 72 UTF-8 bytes. Their account remains pending until an administrator approves it; transactions are blocked until then. Share the initial password securely.</p>{user.role==='SUPER_ADMIN'&&form.role==='ADMIN'&&<div className="permission-box"><b>Administrator permissions</b><div className="permission-grid">{permissions.map(p=><label key={p}><input type="checkbox" checked={(form.permissions||[]).includes(p)} onChange={e=>change('permissions',e.target.checked?[...(form.permissions||[]),p]:(form.permissions||[]).filter(x=>x!==p))}/>{p.replaceAll('_',' ')}</label>)}</div></div>}</>}
-    {kind==='edit-pending-user'&&<><div className="form-grid">{field('Full name','name',{type:'text',required:true,maxLength:100,defaultValue:selected?.name})}{field('Email address','email',{type:'email',required:true,maxLength:254,defaultValue:selected?.email})}{field('Phone number','phone',{type:'tel',maxLength:30,defaultValue:selected?.phone||''})}</div>{field('Reason for change','reason',{required:true,minLength:5,maxLength:500,placeholder:'Explain why these details need updating…'})}<div className="info-note"><ShieldCheck size={16}/> Only pending accounts can be edited. Passwords and account roles are not changed here. Changing the email on an unaccepted invitation invalidates its old link; resend it afterward.</div></>}
+    {kind==='user'&&<><div className="form-grid">{field('Full name','name',{required:true,minLength:1,maxLength:100,placeholder:'Team member name'})}{field('Email address','email',{type:'email',maxLength:254,required:true,placeholder:'name@example.com'})}{field('Phone number','phone',{type:'tel',maxLength:30,pattern:'[+0-9() .-]*',placeholder:'+220 …'})}{select('Account role','role',[{value:'AGENT',label:'Agent'},{value:'CUSTOMER',label:'Customer'},...(user.role==='SUPER_ADMIN'?[{value:'ADMIN',label:'Administrator'}]:[])],{required:true})}{field('Initial password','password',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'At least 7 characters'})}{field('Confirm initial password','passwordConfirm',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'Re-enter initial password'})}</div><p className="field-note">The member signs in with this email and initial password, then changes the password to activate the account. Use at least 7 characters including a letter; maximum 72 UTF-8 bytes. An administrator can update the initial password until activation. Share it securely.</p>{user.role==='SUPER_ADMIN'&&form.role==='ADMIN'&&<div className="permission-box"><b>Administrator permissions</b><div className="permission-grid">{permissions.map(p=><label key={p}><input type="checkbox" checked={(form.permissions||[]).includes(p)} onChange={e=>change('permissions',e.target.checked?[...(form.permissions||[]),p]:(form.permissions||[]).filter(x=>x!==p))}/>{p.replaceAll('_',' ')}</label>)}</div></div>}</>}
+    {kind==='edit-pending-user'&&<><div className="form-grid">{field('Full name','name',{type:'text',required:true,maxLength:100,defaultValue:selected?.name})}{field('Email address','email',{type:'email',required:true,maxLength:254,defaultValue:selected?.email})}{field('Phone number','phone',{type:'tel',maxLength:30,pattern:'[+0-9() .-]*',defaultValue:selected?.phone||''})}{field('Reset initial password','password',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,placeholder:'Leave blank to keep it unchanged'})}{field('Confirm new initial password','passwordConfirm',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,placeholder:'Leave blank to keep it unchanged'})}</div>{field('Reason for change','reason',{required:true,minLength:5,maxLength:500,placeholder:'Explain why these details need updating…'})}<div className="info-note"><ShieldCheck size={16}/> The member uses this account to activate it by signing in and changing the initial password. Administrators cannot approve pending accounts here.</div></>}
     {kind==='rate-status'&&<>{select('Rate status','status',[{value:'ACTIVE',label:'Active'},{value:'INACTIVE',label:'Inactive'}])}{reasonField}</>}
     {kind==='rate'&&<><div className="form-grid">{select('Base currency','baseCurrency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{select('Quote currency','quoteCurrency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{field('Exchange rate','rate',{type:'number',min:'0.000001',max:'1000000',step:'0.00000001',required:true,placeholder:'e.g. 70.25'})}</div>{field('Internal note','note',{maxLength:300,placeholder:'Optional context for this rate'})}<div className="info-note"><Activity size={16}/> New rates apply to future transfers only. Existing transfer pricing remains unchanged.</div></>}
     {['dispute-funding','cancel-funding'].includes(kind)&&<>{kind==='dispute-funding'&&<div className="warning-note"><AlertTriangle size={16}/> Disputed funding remains uncredited and unavailable to spend.</div>}{reasonField}</>}
     {kind==='resolve-funding'&&<>{select('Resolution','decision',[{value:'REOPEN',label:'Reopen for agent confirmation'},{value:'CANCEL',label:'Cancel this funding record'}])}{reasonField}</>}
     {kind==='adjustment'&&<><div className="form-grid">{select('Currency','currency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{select('Direction','direction',[{value:'CREDIT',label:'Credit available balance'},{value:'DEBIT',label:'Debit available balance'}])}{field('Amount','amount',{type:'number',min:'0.01',step:'0.01',required:true,placeholder:'0.00'})}</div>{reasonField}<div className="warning-note"><AlertTriangle size={16}/> This creates permanent ledger entries. It does not edit or delete previous financial records.</div></>}
-    {kind==='user-status'&&<>{select('Account status','status',selected?.status==='PENDING'?selected?.invitationAccepted===false?[{value:'DISABLED',label:'Cancel invitation'}]:[{value:'ACTIVE',label:'Approve member'},{value:'DISABLED',label:'Cancel pending member'}]:[{value:'ACTIVE',label:'Active'},{value:'SUSPENDED',label:'Suspended'},{value:'DISABLED',label:'Disabled'}])}{reasonField}</>}
+    {kind==='user-status'&&<>{select('Account status','status',selected?.status==='PENDING'?[{value:'DISABLED',label:'Cancel pending member'}]:[{value:'ACTIVE',label:'Active'},{value:'SUSPENDED',label:'Suspended'},{value:'DISABLED',label:'Disabled'}])}{reasonField}</>}
     {kind==='permissions'&&<><div className="permission-box"><b>Permissions for {selected?.name}</b><p>Only grant the minimum access required for this administrator's responsibilities.</p><div className="permission-grid">{permissions.map(p=><label key={p}><input type="checkbox" checked={(form.permissions??selected?.permissions??[]).includes(p)} onChange={e=>change('permissions',e.target.checked?[...(form.permissions??selected?.permissions??[]),p]:(form.permissions??selected?.permissions??[]).filter(x=>x!==p))}/>{p.replaceAll('_',' ')}</label>)}</div></div>{reasonField}</>}
     {kind==='reject-transfer'&&<>{reasonField}<div className="warning-note"><AlertTriangle size={16}/> Rejection is recorded with your reason and cannot be silently reversed.</div></>}
     {kind==='transfer-more'&&<>{select('Action','action',[...(selected?.status==='ON_HOLD'?[{value:'release',label:'Release hold'}]:[{value:'hold',label:'Place on hold'}]),...(!(selected?.status==='ON_HOLD'&&selected?.statusBeforeHold==='PROCESSING')?[{value:'cancel',label:'Cancel transfer'}]:[])])}{reasonField}<div className="warning-note"><AlertTriangle size={16}/> Transfers already being processed cannot be cancelled, including while on hold. Any eligible reservation will be released when cancelled.</div></>}
