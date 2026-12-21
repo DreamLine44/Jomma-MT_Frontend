@@ -143,7 +143,7 @@ export async function api(path, options = {}, retry = true) {
     if (error instanceof ApiError) throw error;
     throw new ApiError('Cannot reach the Jomma-MT API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
   }
-  if (res.status === 401 && retry && !['/auth/login','/auth/register','/auth/refresh','/auth/logout'].includes(path)) {
+  if (res.status === 401 && retry && !['/auth/login','/auth/register','/auth/refresh'].includes(path)) {
     try { refreshing ||= rotateToken(); await refreshing; refreshing = null; return api(path, options, false); }
     catch (e) {
       refreshing = null;

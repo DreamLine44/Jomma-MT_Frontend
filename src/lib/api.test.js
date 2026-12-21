@@ -46,6 +46,34 @@ describe('frontend session storage', () => {
     expect(sessionStorage.getItem('jm_refresh')).toBe('refresh');
   });
 
+  it('refreshes and retries logout when the access token is expired', async () => {
+    saveSession({
+      accessToken:'expired-access',
+      refreshToken:'refresh',
+      user:{id:'507f1f77bcf86cd799439011',name:'Test User',role:'SUPER_ADMIN'}
+    });
+    const unauthorized=new Response(JSON.stringify({success:false,error:{message:'Access token expired.'}}),{
+      status:401,
+      headers:{'content-type':'application/json'}
+    });
+    const refresh=new Response(JSON.stringify({
+      success:true,
+      data:{accessToken:'new-access',refreshToken:'new-refresh'}
+    }),{status:200,headers:{'content-type':'application/json'}});
+    const loggedOut=new Response(JSON.stringify({success:true}),{
+      status:200,
+      headers:{'content-type':'application/json'}
+    });
+    const fetchMock=vi.fn()
+      .mockResolvedValueOnce(unauthorized)
+      .mockResolvedValueOnce(refresh)
+      .mockResolvedValueOnce(loggedOut);
+    vi.stubGlobal('fetch',fetchMock);
+
+    await expect(api('/auth/logout',{method:'POST'})).resolves.toMatchObject({success:true});
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps a caller-provided idempotency key on retry-safe mutations', async () => {
     const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({success:true,data:{id:'transfer-1'}}),{status:201,headers:{'content-type':'application/json'}}));
     vi.stubGlobal('fetch',fetchMock);
