@@ -208,6 +208,7 @@ export const get = (path) => {
 };
 export const post = (path, body = {}, key = false) => api(path, { method:'POST', headers:key ? {'Idempotency-Key': typeof key === 'string' ? key : createIdempotencyKey()} : {}, body:JSON.stringify(body) });
 export const patch = (path, body = {}) => api(path, { method:'PATCH', body:JSON.stringify(body) });
+export const put = (path, body = {}) => api(path, { method:'PUT', body:JSON.stringify(body) });
 export async function download(path) {
   const result = await api(path);
   const url = URL.createObjectURL(result.blob);

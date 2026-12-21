@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, clearSession, createIdempotencyKey, get, isSecureApiTransport, post, saveSession, cachedUser } from './api';
+import { api, clearSession, createIdempotencyKey, get, isSecureApiTransport, post, put, saveSession, cachedUser } from './api';
 
 describe('frontend session storage', () => {
   beforeEach(() => sessionStorage.clear());
@@ -52,6 +52,21 @@ describe('frontend session storage', () => {
     await post('/transfers',{recipientName:'Test'},'stable-retry-key');
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/transfers');
     expect(fetchMock.mock.calls[0][1].headers.get('Idempotency-Key')).toBe('stable-retry-key');
+  });
+
+  it('sends business profile changes as a JSON PUT request', async () => {
+    const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success:true,
+      data:{businessName:'Jomma Transfers',businessAddress:'Main Street',businessPhone:'+220 1234567'}
+    }),{status:200,headers:{'content-type':'application/json'}}));
+    vi.stubGlobal('fetch',fetchMock);
+    await put('/business-settings',{businessName:'Jomma Transfers',businessAddress:'Main Street',businessPhone:'+220 1234567'});
+    expect(fetchMock.mock.calls[0][1].method).toBe('PUT');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      businessName:'Jomma Transfers',
+      businessAddress:'Main Street',
+      businessPhone:'+220 1234567'
+    });
   });
 
   it('coalesces concurrent identical GET requests', async () => {

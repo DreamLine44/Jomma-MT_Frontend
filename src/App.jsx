@@ -3,17 +3,17 @@ import {
   Activity, ArrowLeftRight, ArrowUpRight, Bell, Check,
   ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Coins, Download, FileText, HandCoins,
   LayoutDashboard, LogOut, Menu, MoreHorizontal, Pencil, Plus, Search, ShieldCheck,
-  SlidersHorizontal, Users, Wallet, X, RefreshCw, AlertTriangle, CheckCircle2, Copy, Mail,
+  SlidersHorizontal, Users, Wallet, X, RefreshCw, AlertTriangle, CheckCircle2, Copy, Mail, Building2,
   Clock3, Ban, Eye
 } from 'lucide-react';
-import { api, get, post, patch, download, saveSession, clearSession, cachedUser, createIdempotencyKey, isSecureApiTransport } from './lib/api';
+import { api, get, post, patch, put, download, saveSession, clearSession, cachedUser, createIdempotencyKey, isSecureApiTransport } from './lib/api';
 import { getLocale, LanguageToggle, Localized, useI18n } from './lib/i18n.jsx';
 import { initialPasswordPolicyError, passwordPolicyError } from './lib/passwordPolicy';
 
 const money = (minor, currency='GMD') => new Intl.NumberFormat(getLocale(), { style:'currency', currency, maximumFractionDigits:2 }).format((Number(minor)||0)/100);
 const date = value => value ? new Date(value).toLocaleDateString(getLocale(),{day:'2-digit',month:'short',year:'numeric'}) : '—';
 const shortId = value => value ? String(value).slice(-7).toUpperCase() : '—';
-const permissions = ['USERS_READ','USERS_WRITE','WALLETS_READ','WALLETS_FUND','WALLETS_ADJUST','TRANSFERS_READ','TRANSFERS_CREATE','TRANSFERS_APPROVE','TRANSFERS_ASSIGN','TRANSFERS_OVERRIDE_PRICING','TRANSFERS_CANCEL','LEDGER_READ','AUDIT_READ','RATES_READ','RATES_WRITE'];
+const permissions = ['USERS_READ','USERS_WRITE','WALLETS_READ','WALLETS_FUND','WALLETS_ADJUST','TRANSFERS_READ','TRANSFERS_CREATE','TRANSFERS_APPROVE','TRANSFERS_ASSIGN','TRANSFERS_OVERRIDE_PRICING','TRANSFERS_CANCEL','LEDGER_READ','AUDIT_READ','RATES_READ','RATES_WRITE','BUSINESS_SETTINGS_WRITE'];
 const transferSortOptions = {
   newest: ['createdAt', 'desc'],
   oldest: ['createdAt', 'asc'],
@@ -155,7 +155,9 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
   const [transferFilters,setTransferFilters]=useState({status:'',fromDate:'',toDate:'',sort:'newest'});
   const [sidebarCollapsed,setSidebarCollapsed]=useState(false);
   const [profileMenuOpen,setProfileMenuOpen]=useState(false);
+  const [supportMenuOpen,setSupportMenuOpen]=useState(false);
   const profileMenuRef=useRef(null);
+  const supportMenuRef=useRef(null);
   const [createdInvitation,setCreatedInvitation]=useState(null);
   const [loading,setLoading]=useState(true); const [pendingKeys,setPendingKeys]=useState(new Set()); const [loadErrors,setLoadErrors]=useState([]); const [search,setSearch]=useState(''); const [filterQuery,setFilterQuery]=useState(''); const [modal,setModal]=useState(''); const [selected,setSelected]=useState(null); const [refreshKey,setRefreshKey]=useState(0); const [busy,setBusy]=useState(false); const requestSequence=useRef(0);
   const pageNumbersRef=useRef(pageNumbers); pageNumbersRef.current=pageNumbers;
@@ -167,9 +169,20 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       if(event.type==='keydown'&&event.key==='Escape'){setProfileMenuOpen(false);return;}
       if(event.type==='pointerdown'&&!profileMenuRef.current?.contains(event.target))setProfileMenuOpen(false);
     };
+    const closeSupportMenu=event=>{
+      if(event.type==='keydown'&&event.key==='Escape'){setSupportMenuOpen(false);return;}
+      if(event.type==='pointerdown'&&!supportMenuRef.current?.contains(event.target))setSupportMenuOpen(false);
+    };
     document.addEventListener('pointerdown',closeProfileMenu);
+    document.addEventListener('pointerdown',closeSupportMenu);
     document.addEventListener('keydown',closeProfileMenu);
-    return()=>{document.removeEventListener('pointerdown',closeProfileMenu);document.removeEventListener('keydown',closeProfileMenu);};
+    document.addEventListener('keydown',closeSupportMenu);
+    return()=>{
+      document.removeEventListener('pointerdown',closeProfileMenu);
+      document.removeEventListener('pointerdown',closeSupportMenu);
+      document.removeEventListener('keydown',closeProfileMenu);
+      document.removeEventListener('keydown',closeSupportMenu);
+    };
   },[]);
   const refresh=useCallback(async({keys}={})=>{
     if(!isApproved){setLoading(false);setPendingKeys(new Set());setLoadErrors([]);return;}
@@ -250,8 +263,8 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     const keys=[...new Set(changedKeys)].filter(key=>authorizedKeys.has(key));
     if(keys.length)refresh({keys});
   },[pageNumbers,filterQuery,transferFilters,role,isAdmin,isAgent,isCustomer,refresh]);
-  const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.'}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}await refresh();setModal('');setSelected(null);notify(successMessage);return result;}catch(e){notify(e.message);return null;}finally{setBusy(false);}};
-  const nav=isApproved?[{group:'WORKSPACE',items:[['Overview',LayoutDashboard],...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(can('WALLETS_READ')?[['Wallets',Wallet],['Funding',HandCoins]]:[])])]},...(isAdmin?[{group:'MANAGEMENT',items:[...(can('USERS_READ')?[['Team & Access',Users]]:[]),...(can('RATES_READ')?[['Exchange Rates',Coins]]:[]),...(can('LEDGER_READ')?[['Ledger',ClipboardList]]:[]),...(can('AUDIT_READ')?[['Audit Trail',ShieldCheck]]:[])]}]:[]),{group:'PERSONAL',items:[['Notifications',Bell],['Account Security',ShieldCheck]]}]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
+  const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.'}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}await refresh();setModal('');setSelected(null);notify(successMessage);return result;}catch(e){const detail=e.requestId?`${e.message} Request ID: ${e.requestId}`:e.message;notify(detail);return null;}finally{setBusy(false);}};
+  const nav=isApproved?[{group:'WORKSPACE',items:[['Overview',LayoutDashboard],...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(can('WALLETS_READ')?[['Wallets',Wallet],['Funding',HandCoins]]:[])])]},...(isAdmin?[{group:'MANAGEMENT',items:[...(can('USERS_READ')?[['Team & Access',Users]]:[]),...(can('RATES_READ')?[['Exchange Rates',Coins]]:[]),...(can('BUSINESS_SETTINGS_WRITE')?[['Business Profile',Building2]]:[]),...(can('LEDGER_READ')?[['Ledger',ClipboardList]]:[]),...(can('AUDIT_READ')?[['Audit Trail',ShieldCheck]]:[])]}]:[]),{group:'PERSONAL',items:[['Notifications',Bell],['Account Security',ShieldCheck]]}]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
   const allowedPages=nav.flatMap(g=>g.items.map(i=>i[0]));const activePage=isApproved?(allowedPages.includes(page)?page:'Overview'):'Account Security';
   const unread=data.notificationUnreadCount||0;
   const refreshWorkspace=async()=>{
@@ -268,10 +281,10 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       <div className="side-brand"><div className="brand-mark">J</div><div><b>Jomma<span>-MT</span></b><small>TRANSFER MANAGEMENT</small></div><button className="sidebar-collapse-toggle icon-btn" aria-label={sidebarCollapsed?t('Expand navigation'):t('Collapse navigation')} aria-expanded={!sidebarCollapsed} onClick={()=>setSidebarCollapsed(collapsed=>!collapsed)}>{sidebarCollapsed?<ChevronRight size={19}/>:<ChevronLeft size={19}/>}</button><button className="mobile-close icon-btn" aria-label={t('Close navigation')} onClick={()=>setMobileOpen(false)}><X/></button></div>
       <div className="workspace-label"><span className="workspace-dot"/> OPERATIONS WORKSPACE</div>
       <nav aria-label={t('Workspace navigation')}>{nav.map(group=><div className="nav-group" key={group.group}><div className="nav-caption">{group.group}</div>{group.items.map(([label,IconComp])=><button key={label} title={sidebarCollapsed?t(label):undefined} className={`nav-item ${activePage===label?'active':''}`} onClick={()=>{setPage(label);setMobileOpen(false);}}><Icon icon={IconComp}/><span>{label}</span>{label==='Notifications'&&unread>0&&<em>{unread}</em>}</button>)}</div>)}</nav>
-      <div className="sidebar-bottom"><div className="support-card"><div className="support-icon"><CircleHelp size={17}/></div><b>Need assistance?</b><p>Contact your system administrator for account or access support.</p></div><div className="side-user"><div className="avatar">{(user.name||'U').slice(0,1).toUpperCase()}</div><div className="side-user-meta"><b>{user.name}</b><small>{roleLabel(role)}</small></div><button className="icon-btn logout-icon" title="Sign out" onClick={onLogout}><LogOut size={17}/></button></div></div>
+      <div className="sidebar-bottom"><div className="side-user"><div className="avatar">{(user.name||'U').slice(0,1).toUpperCase()}</div><div className="side-user-meta"><b>{user.name}</b><small>{roleLabel(role)}</small></div><button className="icon-btn logout-icon" title="Sign out" onClick={onLogout}><LogOut size={17}/></button></div></div>
     </aside>
     {mobileOpen&&<div className="mobile-scrim" onClick={()=>setMobileOpen(false)}/>}
-    <main className={`main-area ${sidebarCollapsed?'sidebar-collapsed':''}`}><header className="topbar"><div className="top-left"><button className="sidebar-toggle icon-btn" aria-label={mobileOpen?t('Close navigation'):t('Open navigation')} aria-expanded={mobileOpen} onClick={()=>setMobileOpen(open=>!open)}><Menu/></button><div className="breadcrumbs">Workspace <span>/</span> <b>{heading}</b></div></div>    <div className="top-actions"><LanguageToggle/><div className="secure-pill"><ShieldCheck size={14}/> Secure workspace</div>{isApproved&&<button className="icon-btn notification-btn" onClick={()=>setPage('Notifications')} title="Notifications"><Bell size={19}/>{unread>0&&<i/>}</button>}<div className="top-divider"/><div className="profile-menu" ref={profileMenuRef}><button className="top-profile" aria-label={t('Account menu')} aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={()=>setProfileMenuOpen(open=>!open)}><div className="avatar small">{(user.name||'U').slice(0,1).toUpperCase()}</div><div><b>{user.name}</b><small>{roleLabel(role)}</small></div><ChevronDown size={15}/></button>{profileMenuOpen&&<div className="profile-menu-items" role="menu"><button role="menuitem" onClick={()=>{setPage('Account Security');setProfileMenuOpen(false);}}><ShieldCheck size={16}/> Account security</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);onLogout();}}><LogOut size={16}/> Sign out</button></div>}</div></div></header>
+    <main className={`main-area ${sidebarCollapsed?'sidebar-collapsed':''}`}><header className="topbar"><div className="top-left"><button className="sidebar-toggle icon-btn" aria-label={mobileOpen?t('Close navigation'):t('Open navigation')} aria-expanded={mobileOpen} onClick={()=>setMobileOpen(open=>!open)}><Menu/></button><div className="breadcrumbs">Workspace <span>/</span> <b>{heading}</b></div></div>    <div className="top-actions"><LanguageToggle/><div className="support-menu" ref={supportMenuRef}><button className="support-menu-trigger" aria-label="Help and support" aria-haspopup="dialog" aria-expanded={supportMenuOpen} onClick={()=>setSupportMenuOpen(open=>!open)}><CircleHelp size={15}/><span>Help</span></button>{supportMenuOpen&&<div className="support-popover" role="dialog" aria-label="Workspace support"><div className="support-popover-icon"><CircleHelp size={18}/></div><div><b>Need assistance?</b><p>Contact your system administrator for account or access support.</p></div></div>}</div><div className="secure-pill"><ShieldCheck size={14}/> Secure workspace</div>{isApproved&&<button className="icon-btn notification-btn" onClick={()=>setPage('Notifications')} title="Notifications"><Bell size={19}/>{unread>0&&<i/>}</button>}<div className="top-divider"/><div className="profile-menu" ref={profileMenuRef}><button className="top-profile" aria-label={t('Account menu')} aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={()=>setProfileMenuOpen(open=>!open)}><div className="avatar small">{(user.name||'U').slice(0,1).toUpperCase()}</div><div><b>{user.name}</b><small>{roleLabel(role)}</small></div><ChevronDown size={15}/></button>{profileMenuOpen&&<div className="profile-menu-items" role="menu"><button role="menuitem" onClick={()=>{setPage('Account Security');setProfileMenuOpen(false);}}><ShieldCheck size={16}/> Account security</button><button role="menuitem" onClick={()=>{setProfileMenuOpen(false);onLogout();}}><LogOut size={16}/> Sign out</button></div>}</div></div></header>
       <div className="content-area"><div className="page-heading"><div><div className="eyebrow">{activePage==='Overview'?'GOOD TO SEE YOU':`JOMMA-MT / ${activePage.toUpperCase()}`}</div><h1>{activePage==='Overview'?`Good ${new Date().getHours()<12?'morning':new Date().getHours()<18?'afternoon':'evening'}, ${firstName(user.name)}.`:activePage}</h1><p>{pageDescription(activePage,role)}</p></div><div className="heading-actions"><Button variant="secondary" size="small" icon={RefreshCw} onClick={refreshWorkspace}>Refresh</Button>{isApproved&&activePage==='Transfers'&&(isCustomer||isAgent||(isAdmin&&can('TRANSFERS_CREATE')))&&<Button size="small" icon={Plus} onClick={()=>setModal('transfer')}>New transfer</Button>}</div></div>
       {!isApproved&&<div className="approval-notice" role="status"><ShieldCheck size={19}/><div><b>Account awaiting administrator approval</b><p>You can sign in and change your password, but you cannot create or process transactions until an administrator approves your account. Refresh this page after approval to unlock transactions.</p></div></div>}
       {loadErrors.length>0&&<div className="load-error" role="alert"><div><b>Some workspace information could not be loaded.</b><p>{loadErrors.map(error=>`${error.path}: ${error.message}${error.requestId?` (Reference ID: ${error.requestId})`:''}`).join(' · ')}</p></div><Button variant="secondary" size="small" onClick={()=>setRefreshKey(k=>k+1)}>Try again</Button></div>}
@@ -286,6 +299,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
         {(activePage==='Payments'||activePage==='Payouts')&&<Payments data={data} isAgent={isAgent} notify={notify} pagination={pagination.payments} onPageChange={next=>changePage('payments',next)}/>}
         {activePage==='Team & Access'&&<Team data={data} isSuper={isSuper} canWrite={can('USERS_WRITE')} setModal={setModal} setSelected={setSelected} run={run} onInvitationCreated={setCreatedInvitation} pagination={pagination.users} onPageChange={next=>changePage('users',next)} pendingPagination={pagination.pendingUsers} onPendingPageChange={next=>changePage('pendingUsers',next)}/>}
         {activePage==='Exchange Rates'&&<Rates data={data} canWrite={can('RATES_WRITE')} setModal={setModal} setSelected={setSelected} pagination={pagination.rates} onPageChange={next=>changePage('rates',next)}/>}
+        {activePage==='Business Profile'&&<BusinessProfile notify={notify}/>}
         {activePage==='Ledger'&&<Ledger data={data} pagination={pagination.ledger} onPageChange={next=>changePage('ledger',next)}/>}
         {activePage==='Audit Trail'&&<Audit data={data} pagination={pagination.audit} onPageChange={next=>changePage('audit',next)}/>}
         {activePage==='Notifications'&&<Notifications data={data} run={run} pagination={pagination.notifications} onPageChange={next=>changePage('notifications',next)}/>}
@@ -301,7 +315,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
 }
 function firstName(name='there'){return String(name).trim().split(/\s+/)[0]||'there'}
 function roleLabel(role){return ({SUPER_ADMIN:'Super Administrator',ADMIN:'Administrator',AGENT:'Agent',CUSTOMER:'Customer'})[role]||role}
-function pageDescription(page,role){const map={Overview:'Here is a clear view of your transfer activity and account operations.',Transfers:'Track requests, review transfer progress and manage payout readiness.', 'My Receipts':'Your approved transfers and downloadable receipts in one place.',Wallets:'Monitor agent balances across EUR, GBP and GMD.', 'My Wallet':'Your available, reserved and paid-out wallet balances.',Funding:'Review wallet funding records and confirmation status.',Payments:'A record of completed customer payouts.',Payouts:'Your completed payouts and transfer history.','Team & Access':'Manage team accounts, roles and administrator access.','Exchange Rates':'Manage the configured currency conversion rates.','Ledger':'Review the financial entries behind wallet movements.','Audit Trail':'A traceable history of important administrative activity.',Notifications:'Updates about transfers, wallet funding and account activity.'};return map[page]||'Manage your Jomma-MT workspace.'}
+function pageDescription(page,role){const map={Overview:'Here is a clear view of your transfer activity and account operations.',Transfers:'Track requests, review transfer progress and manage payout readiness.', 'My Receipts':'Your approved transfers and downloadable receipts in one place.',Wallets:'Monitor agent balances across EUR, GBP and GMD.', 'My Wallet':'Your available, reserved and paid-out wallet balances.',Funding:'Review wallet funding records and confirmation status.',Payments:'A record of completed customer payouts.',Payouts:'Your completed payouts and transfer history.','Team & Access':'Manage team accounts, roles and administrator access.','Exchange Rates':'Manage the configured currency conversion rates.','Business Profile':'Set the business name and contact details shown on downloadable receipts.','Ledger':'Review the financial entries behind wallet movements.','Audit Trail':'A traceable history of important administrative activity.',Notifications:'Updates about transfers, wallet funding and account activity.'};return map[page]||'Manage your Jomma-MT workspace.'}
 function Overview({user,data,pagination,isAdmin,isAgent,canReadWallets,canReadTransfers,canReadUsers,loadingWalletSummary,walletSummaryError,canCreateTransfer,canFund,canManageUsers,setPage,setModal,setSelected}) {
   const transfers=data.transfers||[],fundings=data.fundings||[],statuses=data.transferStats?.byStatus||{};
   const transferTotal=data.transferStats?.total??pagination.transfers?.total??transfers.length;
@@ -469,6 +483,55 @@ function Rates({data,canWrite,setModal,setSelected,pagination,onPageChange}){
       <td>{canWrite&&<button className="mini-action" title="Change rate status" onClick={()=>{setSelected(r);setModal('rate-status')}}><SlidersHorizontal size={15}/></button>}</td>
     </tr>}/></section></Localized>;
 }
+function BusinessProfile({notify}) {
+  const [values,setValues]=useState({businessName:'',businessAddress:'',businessPhone:''});
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const [loadFailed,setLoadFailed]=useState(false);
+  const [reload,setReload]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    setLoading(true);
+    setError('');
+    get('/business-settings').then(response=>{
+      if(!response.data||typeof response.data.businessName!=='string')throw new Error('The API returned an unexpected business profile.');
+      if(active)setValues({
+        businessName:response.data.businessName,
+        businessAddress:response.data.businessAddress||'',
+        businessPhone:response.data.businessPhone||''
+      });
+      if(active)setLoadFailed(false);
+    }).catch(loadError=>{if(active){setError(loadError.message);setLoadFailed(true);}}).finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[reload]);
+  const change=(field,value)=>setValues(previous=>({...previous,[field]:value}));
+  const save=async event=>{
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try{
+      const response=await put('/business-settings',values);
+      setValues({
+        businessName:response.data.businessName,
+        businessAddress:response.data.businessAddress||'',
+        businessPhone:response.data.businessPhone||''
+      });
+      notify('Business profile saved. Receipt branding is now up to date.');
+    }catch(saveError){setError(saveError.message);}
+    finally{setSaving(false);}
+  };
+  return <Localized><section className="panel business-profile-panel">
+    <div className="panel-head"><div><h3>Receipt branding</h3><p>These details appear on downloadable transaction receipts. Updates are saved to the system and audited.</p></div><Building2 size={21}/></div>
+    {loading?<div className="data-refreshing" role="status">Loading business profile…</div>:<form className="modal-form business-profile-form" onSubmit={save}>
+      <label className="field"><span>Business name</span><input required maxLength={120} value={values.businessName} onChange={event=>change('businessName',event.target.value)}/><small>Displayed as the receipt issuer.</small></label>
+      <label className="field"><span>Business address</span><textarea rows={3} maxLength={300} value={values.businessAddress} onChange={event=>change('businessAddress',event.target.value)}/><small>Optional · maximum 300 characters.</small></label>
+      <label className="field"><span>Business phone</span><input type="tel" maxLength={30} value={values.businessPhone} onChange={event=>change('businessPhone',event.target.value)} placeholder="+1 555 123 4567"/><small>Optional · include country code when applicable.</small></label>
+      {error&&<div className="error-box" role="alert"><AlertTriangle size={18}/><span>{error}</span>{loadFailed&&<button type="button" className="text-link" onClick={()=>setReload(value=>value+1)}>Retry</button>}</div>}
+      <div className="modal-actions"><Button type="submit" disabled={saving||loading||loadFailed||!values.businessName.trim()}>{saving?'Saving…':'Save business profile'}</Button></div>
+    </form>}
+  </section></Localized>;
+}
 function Ledger({data,pagination,onPageChange}){const rows=data.ledger||[];return <Localized><section className="panel"><div className="panel-head"><div><h3>Immutable ledger entries</h3><p>Every entry records a debit or credit. Ledger records cannot be edited or deleted.</p></div><span className="secure-pill"><ShieldCheck size={14}/> Append-only records</span></div><Table columns={['TRANSACTION','REFERENCE','ACCOUNT','CURRENCY','DEBIT','CREDIT','DATE']} rows={rows} pagination={pagination} onPageChange={onPageChange} empty={{title:'No ledger entries',text:'Financial movements will appear here after they are posted.'}} renderRow={l=><tr key={l._id}><td><b className="ref">{l.transactionId}</b></td><td>{l.reference}</td><td><span className="account-name">{String(l.account).replaceAll('_',' ')}</span><small className="block">{l.entryType}</small></td><td>{l.currency}</td><td>{l.debitMinor?money(l.debitMinor,l.currency):'—'}</td><td>{l.creditMinor?money(l.creditMinor,l.currency):'—'}</td><td>{date(l.createdAt)}</td></tr>}/></section></Localized>}
 function Audit({data,pagination,onPageChange}){return <Localized><section className="panel"><div className="panel-head"><div><h3>Audit trail</h3><p>Administrative and financial actions recorded for accountability.</p></div><span className="secure-pill"><ShieldCheck size={14}/> Traceable history</span></div><Table columns={['EVENT','ACTOR','RESOURCE','REASON / DETAILS','DATE']} rows={data.audit||[]} pagination={pagination} onPageChange={onPageChange} empty={{title:'No audit activity',text:'Recorded actions will appear here.'}} renderRow={a=><tr key={a._id}><td><b>{String(a.action||'').replaceAll('_',' ')}</b></td><td>{a.actor?.name||a.user?.name||'System'}</td><td>{a.resourceType||a.entityType||'—'}<small className="block">{shortId(a.resourceId||a.entityId)}</small></td><td className="reason-cell">{a.reason||a.metadata?.reason||'—'}</td><td>{date(a.createdAt)}</td></tr>}/></section></Localized>}
 function Notifications({data,run,pagination,onPageChange}){
@@ -533,13 +596,19 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
       setBusy(false);
     }
   };
-  return <Localized><section className="panel security-panel"><div className="panel-head"><div><h3>Password and session security</h3><p>Changing your password revokes all existing sessions.</p></div></div><form className="modal-form" onSubmit={submit}>
+  return <Localized><div className="stack-lg"><section className="panel security-panel"><div className="panel-head"><div><h3>Profile details</h3><p>Update the name displayed in your workspace.</p></div></div><form className="modal-form" onSubmit={saveProfile}>
+    <Field label="Display name"><input type="text" autoComplete="name" minLength={1} maxLength={100} required value={name} onChange={e=>setName(e.target.value)}/></Field>
+    <Field label="Email address"><input type="email" value={user.email} disabled readOnly/></Field>
+    {profileError&&<div className="error-box"><AlertTriangle size={16}/>{profileError}</div>}
+    {profileNotice&&<div className="info-note" role="status"><CheckCircle2 size={16}/>{profileNotice}</div>}
+    <div className="modal-actions"><Button type="submit" disabled={profileBusy}>{profileBusy?'Saving…':'Save profile name'}</Button></div>
+  </form></section><section className="panel security-panel"><div className="panel-head"><div><h3>Password and session security</h3><p>Changing your password revokes all existing sessions.</p></div></div><form className="modal-form" onSubmit={submit}>
     <Field label="Current password"><input type="password" autoComplete="current-password" required value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)}/></Field>
     <Field label="New password"><input type="password" autoComplete="new-password" minLength={12} maxLength={72} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></Field>
     <Field label="Confirm new password"><input type="password" autoComplete="new-password" minLength={12} maxLength={72} required value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></Field>
     {error&&<div className="error-box"><AlertTriangle size={16}/>{error}</div>}
     <div className="modal-actions"><Button type="submit" disabled={busy}>{busy?'Changing…':'Change password and sign out'}</Button></div>
-  </form></section></Localized>;
+  </form></section></div></Localized>;
 }
 function ActionModal({kind,selected,data,user,busy,close,run}){
   const [form,setForm]=useState({});const [error,setError]=useState('');const [confirmed,setConfirmed]=useState(false);const idempotencyKey=useRef(createIdempotencyKey());const change=(k,v)=>setForm(p=>({...p,[k]:v}));
