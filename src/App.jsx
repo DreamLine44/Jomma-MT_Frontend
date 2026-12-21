@@ -263,7 +263,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     const keys=[...new Set(changedKeys)].filter(key=>authorizedKeys.has(key));
     if(keys.length)refresh({keys});
   },[pageNumbers,filterQuery,transferFilters,role,isAdmin,isAgent,isCustomer,refresh]);
-  const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.'}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}await refresh();setModal('');setSelected(null);notify(successMessage);return result;}catch(e){const detail=e.requestId?`${e.message} Request ID: ${e.requestId}`:e.message;notify(detail);return null;}finally{setBusy(false);}};
+  const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.',throwOnError=false}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}await refresh();setModal('');setSelected(null);notify(successMessage);return result;}catch(e){const detail=e.requestId?`${e.message} Request ID: ${e.requestId}`:e.message;notify(detail);if(throwOnError)throw e;return null;}finally{setBusy(false);}};
   const nav=isApproved?[{group:'WORKSPACE',items:[['Overview',LayoutDashboard],...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(can('WALLETS_READ')?[['Wallets',Wallet],['Funding',HandCoins]]:[])])]},...(isAdmin?[{group:'MANAGEMENT',items:[...(can('USERS_READ')?[['Team & Access',Users]]:[]),...(can('RATES_READ')?[['Exchange Rates',Coins]]:[]),...(can('BUSINESS_SETTINGS_WRITE')?[['Business Profile',Building2]]:[]),...(can('LEDGER_READ')?[['Ledger',ClipboardList]]:[]),...(can('AUDIT_READ')?[['Audit Trail',ShieldCheck]]:[])]}]:[]),{group:'PERSONAL',items:[['Notifications',Bell],['Account Security',ShieldCheck]]}]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
   const allowedPages=nav.flatMap(g=>g.items.map(i=>i[0]));const activePage=isApproved?(allowedPages.includes(page)?page:'Overview'):'Account Security';
   const unread=data.notificationUnreadCount||0;
@@ -338,7 +338,7 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
   const [archiving,setArchiving]=useState(false);
   const approved=user.status==='ACTIVE',admin=approved&&['SUPER_ADMIN','ADMIN'].includes(role),agent=approved&&role==='AGENT';
   const canAction=permission=>role==='SUPER_ADMIN'||(Array.isArray(user?.permissions)&&user.permissions.includes(permission));
-  const rows=(data.transfers||[]).filter(transfer=>[transfer.reference,transfer.recipientName,transfer.recipientPhone,transfer.senderName].join(' ').toLowerCase().includes(search.toLowerCase()));
+  const rows=data.transfers||[];
   const action=(kind,row)=>{setSelected(row);setModal(kind)};
   const updateFilter=(key,value)=>setFilters(previous=>({...previous,[key]:value}));
   const downloadRecords=async()=>{
@@ -369,7 +369,7 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
   const receiptAvailable=transfer=>['APPROVED','ASSIGNED','PROCESSING','ON_HOLD','PAID'].includes(transfer.status)||(transfer.status==='CANCELLED'&&Boolean(transfer.approvedAt));
   return <Localized><section className="panel">
     <div className="toolbar">
-      <div className="search-box"><Search size={17}/><input placeholder={receiptsOnly?'Filter visible receipts…':'Search all transfers by reference, recipient or phone…'} value={search} onChange={event=>setSearch(event.target.value)}/></div>
+      <div className="search-box"><Search size={17}/><input placeholder={receiptsOnly?'Filter visible receipts…':'Search by reference, sender, recipient or phone…'} value={search} onChange={event=>setSearch(event.target.value)}/></div>
       <div className="toolbar-right"><span className="result-count">{pagination?.total??rows.length} records</span><Button variant="secondary" size="small" icon={Download} disabled={exporting} onClick={downloadRecords}>{exporting?'Preparing file…':'Download filtered CSV'}</Button><Button variant="secondary" size="small" icon={FileText} disabled={archiving} onClick={downloadReceiptBundle}>{archiving?'Preparing file…':'Download receipt bundle'}</Button></div>
     </div>
     <div className="transfer-filters">
@@ -483,7 +483,7 @@ function Rates({data,canWrite,setModal,setSelected,pagination,onPageChange}){
       <td>{canWrite&&<button className="mini-action" title="Change rate status" onClick={()=>{setSelected(r);setModal('rate-status')}}><SlidersHorizontal size={15}/></button>}</td>
     </tr>}/></section></Localized>;
 }
-function BusinessProfile({notify}) {
+export function BusinessProfile({notify}) {
   const [values,setValues]=useState({businessName:'',businessAddress:'',businessPhone:''});
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -564,6 +564,7 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
   const [error,setError]=useState('');
   const saveProfile=async e=>{
     e.preventDefault();
+    if(profileBusy)return;
     setProfileError('');
     setProfileNotice('');
     const cleanName=name.trim();
@@ -582,8 +583,10 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
   };
   const submit=async e=>{
     e.preventDefault();
+    if(busy)return;
     setError('');
     if(newPassword!==confirmPassword)return setError('New password values do not match.');
+    if(currentPassword===newPassword)return setError('New password must be different from your current password.');
     const passwordError=passwordPolicyError(newPassword);
     if(passwordError)return setError(passwordError);
     setBusy(true);
@@ -611,21 +614,38 @@ function ChangePassword({user,onChanged,onProfileUpdated}) {
   </form></section></div></Localized>;
 }
 function ActionModal({kind,selected,data,user,busy,close,run}){
-  const [form,setForm]=useState({});const [error,setError]=useState('');const [confirmed,setConfirmed]=useState(false);const idempotencyKey=useRef(createIdempotencyKey());const change=(k,v)=>setForm(p=>({...p,[k]:v}));
+  const [form,setForm]=useState({});const [error,setError]=useState('');const [confirmed,setConfirmed]=useState(false);const idempotencyKey=useRef(createIdempotencyKey());const modalRun=(fn,options)=>run(fn,{...options,throwOnError:true});const change=(k,v)=>setForm(p=>({...p,[k]:v}));
   const agents=[...(data.users||[]).filter(u=>u.role==='AGENT'&&u.status==='ACTIVE'),...(data.summary||[]).map(x=>({...x.agent,_id:x.agent?.id})).filter(a=>a._id&&a.status==='ACTIVE')].filter((a,i,all)=>all.findIndex(x=>String(x._id)===String(a._id))===i);
-  const submit=async e=>{e.preventDefault();setError('');try{
+  const submit=async e=>{e.preventDefault();if(busy)return;setError('');try{
     if(kind==='transfer'){
       const body={recipientName:form.recipientName,recipientPhone:form.recipientPhone,sourceCurrency:form.sourceCurrency,sourceAmount:Number(form.sourceAmount),payoutCurrency:form.payoutCurrency};
       if(user.role!=='CUSTOMER'){body.senderName=form.senderName;body.senderPhone=form.senderPhone||'';}if(['SUPER_ADMIN','ADMIN'].includes(user.role)&&form.sourceAgentId)body.sourceAgentId=form.sourceAgentId;
       if(form.exchangeRate||form.payoutAmount){if(form.exchangeRate)body.exchangeRate=Number(form.exchangeRate);if(form.payoutAmount)body.payoutAmount=Number(form.payoutAmount);body.pricingOverrideReason=form.pricingOverrideReason;}
-      await run(()=>post('/transfers',body,idempotencyKey.current));
-    } else if(kind==='funding') await run(()=>post('/wallets/fundings',{agentId:form.agentId,currency:form.currency,amount:Number(form.amount),note:form.note||''},idempotencyKey.current));
-    else if(kind==='assign') await run(()=>post(`/transfers/${selected._id}/assign`,{agentId:form.agentId}));
-    else if(kind==='payout') {if(!confirmed)throw new Error('Please confirm that you physically checked the recipient details against the approved transfer.');await run(()=>post(`/payments/transfers/${selected._id}/payout`,{recipientConfirmed:true,recipientName:form.recipientName,recipientPhone:form.recipientPhone,payoutNote:form.payoutNote||''},idempotencyKey.current));}
-    else if(kind==='user') {const initialPassword=form.password||'';if(initialPassword!==form.passwordConfirm)throw new Error('Initial passwords do not match.');const passwordError=initialPasswordPolicyError(initialPassword);if(passwordError)throw new Error(passwordError);const body={name:form.name,email:form.email,phone:form.phone||'',role:form.role,password:initialPassword};if(user.role==='SUPER_ADMIN'&&form.role==='ADMIN')body.permissions=form.permissions||[];await run(()=>post('/users',body),{resetPages:['users','pendingUsers'],successMessage:'Member created and awaiting approval.'});}
+      await modalRun(()=>post('/transfers',body,idempotencyKey.current));
+    } else if(kind==='funding') await modalRun(()=>post('/wallets/fundings',{agentId:form.agentId,currency:form.currency,amount:Number(form.amount),note:form.note||''},idempotencyKey.current));
+    else if(kind==='assign') await modalRun(()=>post(`/transfers/${selected._id}/assign`,{agentId:form.agentId}));
+    else if(kind==='payout') {if(!confirmed)throw new Error('Please confirm that you physically checked the recipient details against the approved transfer.');await modalRun(()=>post(`/payments/transfers/${selected._id}/payout`,{recipientConfirmed:true,recipientName:form.recipientName,recipientPhone:form.recipientPhone,payoutNote:form.payoutNote||''},idempotencyKey.current));}
+    else if(kind==='user') {
+      const cleanName=String(form.name||'').trim();
+      const cleanEmail=String(form.email||'').trim().toLowerCase();
+      const cleanPhone=String(form.phone||'').trim();
+      const initialPassword=form.password||'';
+      if(!cleanName)throw new Error('Enter the member full name.');
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)||cleanEmail.length>254)throw new Error('Enter a valid email address.');
+      if(cleanPhone&&!/^[+0-9() .-]*$/.test(cleanPhone))throw new Error('Phone number can contain only numbers and + ( ) . - characters.');
+      if(cleanPhone.length>30)throw new Error('Phone number must be 30 characters or fewer.');
+      if(!['AGENT','CUSTOMER','ADMIN'].includes(form.role))throw new Error('Select a valid account role.');
+      if(!['SUPER_ADMIN','ADMIN'].includes(user.role)&&form.role==='ADMIN')throw new Error('Only the Super Admin can create administrator accounts.');
+      if(initialPassword!==form.passwordConfirm)throw new Error('Initial passwords do not match.');
+      const passwordError=initialPasswordPolicyError(initialPassword);
+      if(passwordError)throw new Error(passwordError);
+      const body={name:cleanName,email:cleanEmail,phone:cleanPhone,role:form.role,password:initialPassword};
+      if(user.role==='SUPER_ADMIN'&&form.role==='ADMIN')body.permissions=form.permissions||[];
+      await modalRun(()=>post('/users',body),{resetPages:['users','pendingUsers'],successMessage:'Member created and awaiting approval.'});
+    }
     else if(kind==='edit-pending-user') {
       const emailChanged=String(form.email||'').trim().toLowerCase()!==selected?.email;
-      await run(()=>patch(`/users/${selected._id}`,{
+      await modalRun(()=>patch(`/users/${selected._id}`,{
         name:form.name,
         email:form.email,
         phone:form.phone||'',
@@ -637,24 +657,24 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
           : 'Pending member updated.'
       });
     }
-    else if(kind==='rate') await run(()=>post('/rates',{baseCurrency:form.baseCurrency,quoteCurrency:form.quoteCurrency,rate:Number(form.rate),note:form.note||''}));
-    else if(kind==='rate-status') await run(()=>patch(`/rates/${selected._id}/status`,{status:form.status,reason:form.reason}));
-    else if(kind==='dispute-funding') await run(()=>post(`/wallets/fundings/${selected._id}/dispute`,{reason:form.reason}));
-    else if(kind==='resolve-funding') await run(()=>post(`/wallets/fundings/${selected._id}/resolve`,{decision:form.decision,reason:form.reason}));
-    else if(kind==='cancel-funding') await run(()=>post(`/wallets/fundings/${selected._id}/cancel`,{reason:form.reason}));
-    else if(kind==='adjustment') await run(()=>post(`/wallets/agents/${selected.id}/adjustments`,{currency:form.currency,amount:Number(form.amount),direction:form.direction,reason:form.reason},idempotencyKey.current));
+    else if(kind==='rate') await modalRun(()=>post('/rates',{baseCurrency:form.baseCurrency,quoteCurrency:form.quoteCurrency,rate:Number(form.rate),note:form.note||''}));
+    else if(kind==='rate-status') await modalRun(()=>patch(`/rates/${selected._id}/status`,{status:form.status,reason:form.reason}));
+    else if(kind==='dispute-funding') await modalRun(()=>post(`/wallets/fundings/${selected._id}/dispute`,{reason:form.reason}));
+    else if(kind==='resolve-funding') await modalRun(()=>post(`/wallets/fundings/${selected._id}/resolve`,{decision:form.decision,reason:form.reason}));
+    else if(kind==='cancel-funding') await modalRun(()=>post(`/wallets/fundings/${selected._id}/cancel`,{reason:form.reason}));
+    else if(kind==='adjustment') await modalRun(()=>post(`/wallets/agents/${selected.id}/adjustments`,{currency:form.currency,amount:Number(form.amount),direction:form.direction,reason:form.reason},idempotencyKey.current));
     else if(kind==='user-status') {
       const isPending=selected?.status==='PENDING';
       const cancelling=isPending&&form.status==='DISABLED';
-      await run(()=>patch(`/users/${selected._id}/status`,{status:form.status,reason:form.reason}),{
+      await modalRun(()=>patch(`/users/${selected._id}/status`,{status:form.status,reason:form.reason}),{
         resetPages:isPending?['users','pendingUsers']:['users'],
         successMessage:cancelling?'Pending member cancelled.':form.status==='ACTIVE'?'Member approved.':'Account status updated.'
       });
     }
-    else if(kind==='permissions') await run(()=>patch(`/users/${selected._id}/permissions`,{permissions:form.permissions||[],reason:form.reason}));
-    else if(kind==='transfer-more') {const path=form.action==='hold'?'hold':form.action==='release'?'release-hold':'cancel';await run(()=>post(`/transfers/${selected._id}/${path}`,{reason:form.reason}));}
-    else if(kind==='reject-transfer') await run(()=>post(`/transfers/${selected._id}/reject`,{reason:form.reason}));
-  }catch(err){setError(err.message);}};
+    else if(kind==='permissions') await modalRun(()=>patch(`/users/${selected._id}/permissions`,{permissions:form.permissions||[],reason:form.reason}));
+    else if(kind==='transfer-more') {const path=form.action==='hold'?'hold':form.action==='release'?'release-hold':'cancel';await modalRun(()=>post(`/transfers/${selected._id}/${path}`,{reason:form.reason}));}
+    else if(kind==='reject-transfer') await modalRun(()=>post(`/transfers/${selected._id}/reject`,{reason:form.reason}));
+  }catch(err){setError(err.requestId?`${err.message} Request ID: ${err.requestId}`:err.message);}};
   const title=({transfer:'Create a transfer',funding:'Record agent funding',assign:'Assign recipient-side agent',payout:'Confirm recipient payout',user:'Add team member','edit-pending-user':'Edit pending member',rate:'Add exchange rate','rate-status':'Update exchange rate status','dispute-funding':'Dispute wallet funding','resolve-funding':'Resolve funding dispute','cancel-funding':'Cancel funding',adjustment:'Record wallet adjustment','user-status':'Update account status',permissions:'Administrator permissions','transfer-more':'Transfer actions','reject-transfer':'Reject transfer'})[kind]||'Update';
   const subtitle=({transfer:'Enter the transfer details carefully. The request will require approval.',funding:'Record funds already placed with the agent. This does not credit the wallet.',assign:'Assignment reserves the payout amount from the selected agent wallet.',payout:'Only record payout after physically checking the recipient details against the live transfer.',adjustment:'Adjustments are permanent financial records and require a clear reason.','edit-pending-user':'Update this pending member’s contact details. Changes are recorded in the audit trail.'})[kind]||'';
   const field=(label,key,props={})=>{const {defaultValue,...inputProps}=props;return <Field label={label}><input value={form[key]??defaultValue??''} onChange={e=>change(key,e.target.value)} {...inputProps}/></Field>;};
@@ -666,7 +686,7 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     {kind==='funding'&&<><div className="form-grid">{select('Agent','agentId',agents.map(a=>({value:a._id,label:a.name+' · '+a.email})))}{select('Currency','currency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{field('Funding amount','amount',{type:'number',step:'0.01',min:'0.01',required:true,placeholder:'0.00'})}</div>{field('Note (optional)','note',{maxLength:500,placeholder:'Reference or internal note'})}<div className="warning-note"><AlertTriangle size={16}/> This creates a pending record only. The agent must confirm or dispute it before any wallet credit occurs.</div></>}
     {kind==='assign'&&<>{select('Active recipient agent','agentId',agents.map(a=>({value:a._id,label:a.name+' · '+a.email})))}<div className="info-note"><Wallet size={16}/> {selected?.payoutCurrency} {money(selected?.payoutAmountMinor,selected?.payoutCurrency)} will be reserved from the selected agent's available wallet balance.</div></>}
     {kind==='payout'&&<><div className="payout-summary"><span>TRANSFER REFERENCE</span><b>{selected?.reference}</b><span>AMOUNT TO PAY</span><strong>{money(selected?.payoutAmountMinor,selected?.payoutCurrency)}</strong></div>{field('Recipient name on approved transfer','recipientName',{required:true,defaultValue:selected?.recipientName,placeholder:selected?.recipientName})}{field('Recipient phone on approved transfer','recipientPhone',{required:true,defaultValue:selected?.recipientPhone,placeholder:selected?.recipientPhone})}{field('Payout note (optional)','payoutNote',{maxLength:500,placeholder:'Optional note'})}<label className="check-row"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>I physically checked the recipient's name and phone against the live approved transfer. The details match exactly.</span></label><div className="warning-note"><AlertTriangle size={16}/> A receipt is a reference record, not authorization to pay. Only proceed after verifying the live transfer in Jomma-MT.</div></>}
-    {kind==='user'&&<><div className="form-grid">{field('Full name','name',{required:true,maxLength:100,placeholder:'Team member name'})}{field('Email address','email',{type:'email',maxLength:254,required:true,placeholder:'name@example.com'})}{field('Phone number','phone',{maxLength:30,placeholder:'+220 …'})}{select('Account role','role',[{value:'AGENT',label:'Agent'},{value:'CUSTOMER',label:'Customer'},...(user.role==='SUPER_ADMIN'?[{value:'ADMIN',label:'Administrator'}]:[])],{required:true})}{field('Initial password','password',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'At least 7 characters'})}{field('Confirm initial password','passwordConfirm',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'Re-enter initial password'})}</div><p className="field-note">The member can sign in using this email and initial password, then change the password anytime. Use at least 7 characters including a letter; maximum 72 UTF-8 bytes. Their account remains pending until an administrator approves it; transactions are blocked until then. Share the initial password securely.</p>{user.role==='SUPER_ADMIN'&&form.role==='ADMIN'&&<div className="permission-box"><b>Administrator permissions</b><div className="permission-grid">{permissions.map(p=><label key={p}><input type="checkbox" checked={(form.permissions||[]).includes(p)} onChange={e=>change('permissions',e.target.checked?[...(form.permissions||[]),p]:(form.permissions||[]).filter(x=>x!==p))}/>{p.replaceAll('_',' ')}</label>)}</div></div>}</>}
+    {kind==='user'&&<><div className="form-grid">{field('Full name','name',{required:true,minLength:1,maxLength:100,placeholder:'Team member name'})}{field('Email address','email',{type:'email',maxLength:254,required:true,placeholder:'name@example.com'})}{field('Phone number','phone',{type:'tel',maxLength:30,pattern:'[+0-9() .-]*',placeholder:'+220 …'})}{select('Account role','role',[{value:'AGENT',label:'Agent'},{value:'CUSTOMER',label:'Customer'},...(user.role==='SUPER_ADMIN'?[{value:'ADMIN',label:'Administrator'}]:[])],{required:true})}{field('Initial password','password',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'At least 7 characters'})}{field('Confirm initial password','passwordConfirm',{type:'password',autoComplete:'new-password',minLength:7,maxLength:72,required:true,placeholder:'Re-enter initial password'})}</div><p className="field-note">The member can sign in using this email and initial password, then change the password anytime. Use at least 7 characters including a letter; maximum 72 UTF-8 bytes. Their account remains pending until an administrator approves it; transactions are blocked until then. Share the initial password securely.</p>{user.role==='SUPER_ADMIN'&&form.role==='ADMIN'&&<div className="permission-box"><b>Administrator permissions</b><div className="permission-grid">{permissions.map(p=><label key={p}><input type="checkbox" checked={(form.permissions||[]).includes(p)} onChange={e=>change('permissions',e.target.checked?[...(form.permissions||[]),p]:(form.permissions||[]).filter(x=>x!==p))}/>{p.replaceAll('_',' ')}</label>)}</div></div>}</>}
     {kind==='edit-pending-user'&&<><div className="form-grid">{field('Full name','name',{type:'text',required:true,maxLength:100,defaultValue:selected?.name})}{field('Email address','email',{type:'email',required:true,maxLength:254,defaultValue:selected?.email})}{field('Phone number','phone',{type:'tel',maxLength:30,defaultValue:selected?.phone||''})}</div>{field('Reason for change','reason',{required:true,minLength:5,maxLength:500,placeholder:'Explain why these details need updating…'})}<div className="info-note"><ShieldCheck size={16}/> Only pending accounts can be edited. Passwords and account roles are not changed here. Changing the email on an unaccepted invitation invalidates its old link; resend it afterward.</div></>}
     {kind==='rate-status'&&<>{select('Rate status','status',[{value:'ACTIVE',label:'Active'},{value:'INACTIVE',label:'Inactive'}])}{reasonField}</>}
     {kind==='rate'&&<><div className="form-grid">{select('Base currency','baseCurrency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{select('Quote currency','quoteCurrency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{field('Exchange rate','rate',{type:'number',min:'0.000001',max:'1000000',step:'0.00000001',required:true,placeholder:'e.g. 70.25'})}</div>{field('Internal note','note',{maxLength:300,placeholder:'Optional context for this rate'})}<div className="info-note"><Activity size={16}/> New rates apply to future transfers only. Existing transfer pricing remains unchanged.</div></>}

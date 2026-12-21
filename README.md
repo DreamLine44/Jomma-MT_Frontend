@@ -20,10 +20,10 @@ A separate React + Vite frontend for the Jomma-MT v1.7.0 backend. The frontend i
    npm install
    ```
 
-3. For local development, you can leave `VITE_API_BASE_URL` unset or blank. Vite proxies `/api/v1` to `http://127.0.0.1:5000`; set `JOMMA_API_PROXY_TARGET` if your backend listens elsewhere. If you build a production bundle locally, set `VITE_API_BASE_URL` to the backend origin (without `/api/v1`), or leave it blank only when your deployment routes `/api/v1` to the backend:
+3. For local development, you can leave `VITE_API_BASE_URL` unset or blank. Vite proxies `/api/v1` to `http://127.0.0.1:5000`; set `JOMMA_API_PROXY_TARGET` if your backend listens elsewhere. Production builds require `VITE_API_BASE_URL` to be an exact HTTPS backend origin without `/api/v1`:
 
    ```env
-   VITE_API_BASE_URL=
+   VITE_API_BASE_URL=https://api.example.com
    ```
 
    The frontend appends `/api/v1` automatically. `VITE_API_BASE_URL` is public configuration embedded in the built frontend, not a place for passwords, tokens, or other secrets.
@@ -76,7 +76,7 @@ Deploy this repository as a separate Railway service using its root `Dockerfile`
 4. Generate the frontend's public HTTPS domain. Add that exact origin to the backend service's `CORS_ORIGINS` variable and redeploy the backend.
 5. In Railway, configure the frontend HTTP healthcheck to request `/`. Confirm the UI loads over HTTPS, can reach the backend, and can sign in. The backend `/health` endpoint should report database readiness.
 
-The frontend is static and needs no database or secret variables. Never put admin credentials, JWT keys, or the MongoDB URI in this service. If Railway does not pass `VITE_API_BASE_URL` into the Docker build, check the build logs and confirm the variable is set for the same environment before rebuilding. A blank value uses the frontend's own origin; that only works if an external proxy routes `/api/v1` to the backend.
+The frontend is static and needs no database or secret variables. Never put admin credentials, JWT keys, or the MongoDB URI in this service. If Railway does not pass `VITE_API_BASE_URL` into the Docker build, check the build logs and confirm the variable is set for the same environment before rebuilding. The production build fails on a missing or non-HTTPS origin; configure the deployed backend HTTPS origin before building.
 
 ## Features
 

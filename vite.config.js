@@ -1,12 +1,26 @@
 import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 const tlsKeyPath=process.env.JOMMA_DEV_TLS_KEY_PATH;
 const tlsCertPath=process.env.JOMMA_DEV_TLS_CERT_PATH;
 if(Boolean(tlsKeyPath)!==Boolean(tlsCertPath)){
   throw new Error('Set both JOMMA_DEV_TLS_KEY_PATH and JOMMA_DEV_TLS_CERT_PATH to enable HTTPS for LAN development.');
 }
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  if (mode === 'production') {
+    const origin = (env.VITE_API_BASE_URL || '').trim();
+    if (!origin) {
+      throw new Error('VITE_API_BASE_URL is required for a production build. Set it to the HTTPS backend origin, for example https://api.example.com.');
+    }
+    let parsed;
+    try { parsed = new URL(origin); }
+    catch { throw new Error('VITE_API_BASE_URL must be an exact HTTP(S) origin without a path.'); }
+    if (parsed.protocol !== 'https:' || parsed.origin !== origin) {
+      throw new Error('VITE_API_BASE_URL must be an exact HTTPS origin, for example https://api.example.com.');
+    }
+  }
+  return {
   plugins: [react()],
   server: {
     host: '127.0.0.1',
@@ -33,4 +47,5 @@ export default defineConfig({
       }
     }
   }
+  };
 });

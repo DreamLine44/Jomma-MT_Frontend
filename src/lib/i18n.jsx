@@ -192,6 +192,7 @@ const spanish = {
   'PAID DATE': 'FECHA DE PAGO',
   'RECEIPT': 'RECIBO',
   'Search all transfers by reference, recipient or phone…': 'Buscar transferencias por referencia, destinatario o teléfono…',
+  'Search by reference, sender, recipient or phone…': 'Buscar por referencia, remitente, destinatario o teléfono…',
   'Filter visible receipts…': 'Filtrar recibos visibles…',
   'Status': 'Estado',
   'All statuses': 'Todos los estados',
