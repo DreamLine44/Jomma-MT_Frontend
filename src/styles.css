@@ -696,6 +696,12 @@ td small,.block,.field small,.btn.small,.badge{font-size:12px}
 .priority-card-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
 .priority-card-note{color:#6f8098;font-size:11px}
 .all-transfer-section .table-wrap{border-radius:12px}
+.transfer-table th:last-child,.transfer-table td.receipt-download-cell,
+.payments-table th:last-child,.payments-table td.receipt-download-cell{text-align:right}
+.transfer-table td[data-label="Actions"] .row-actions{justify-content:flex-end}
+.receipt-download-cell .mini-action{margin-left:auto}
+.receipt-download-action{border-color:#cdddf1;background:#f7faff;color:#245f9f}
+.receipt-download-action:hover{border-color:#9bbce5;background:#eaf3ff;color:#174f95}
 @media(max-width:980px){
   .transfer-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .priority-transfer-grid{grid-template-columns:1fr}
@@ -714,6 +720,8 @@ td small,.block,.field small,.btn.small,.badge{font-size:12px}
 .ref-link{padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .ref-link:hover .ref,.ref-link:focus-visible .ref{color:#174f95;text-decoration:underline;text-underline-offset:3px}
 .ref-link:focus-visible{outline:2px solid #6aa9ff;outline-offset:3px;border-radius:4px}
+.transfer-row-clickable{cursor:pointer}
+.transfer-row-clickable:focus-visible{outline:2px solid #6aa9ff;outline-offset:-2px;background:#f2f7ff}
 .transfer-details-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .transfer-details-grid>div{display:grid;gap:5px;padding:12px;border:1px solid #e4eaf3;border-radius:10px;background:#f8fafc}
 .transfer-details-grid span{color:#6d7b91;font-size:12px}

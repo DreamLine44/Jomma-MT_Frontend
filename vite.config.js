@@ -1,13 +1,36 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+const frontendRoot = dirname(fileURLToPath(import.meta.url));
+const backendRoot = resolve(frontendRoot, '..', 'Jomma-MT_Backend');
 const tlsKeyPath=process.env.JOMMA_DEV_TLS_KEY_PATH;
 const tlsCertPath=process.env.JOMMA_DEV_TLS_CERT_PATH;
 if(Boolean(tlsKeyPath)!==Boolean(tlsCertPath)){
   throw new Error('Set both JOMMA_DEV_TLS_KEY_PATH and JOMMA_DEV_TLS_CERT_PATH to enable HTTPS for LAN development.');
 }
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+  const env = loadEnv(mode, frontendRoot, '');
+  const backendEnv = mode === 'production' ? {} : loadEnv(mode, backendRoot, '');
+  const frontendRealtimeValue = env.VITE_REALTIME_ENABLED || 'false';
+  const backendRealtimeValue = mode === 'production'
+    ? frontendRealtimeValue
+    : (process.env.REALTIME_ENABLED === undefined
+      ? backendEnv.REALTIME_ENABLED
+      : process.env.REALTIME_ENABLED) || 'false';
+  if (!['true', 'false'].includes(frontendRealtimeValue.toLowerCase())) {
+    throw new Error('VITE_REALTIME_ENABLED must be true or false.');
+  }
+  if (!['true', 'false'].includes(backendRealtimeValue.toLowerCase())) {
+    throw new Error('REALTIME_ENABLED must be true or false.');
+  }
+  const frontendRealtimeEnabled = frontendRealtimeValue.toLowerCase() === 'true';
+  const backendRealtimeEnabled = backendRealtimeValue.toLowerCase() === 'true';
+  if (mode !== 'production' && frontendRealtimeEnabled !== backendRealtimeEnabled) {
+    console.warn('REALTIME_ENABLED and VITE_REALTIME_ENABLED differ; browser Socket.IO is disabled until both are enabled.');
+  }
+  const realtimeEnabled = frontendRealtimeEnabled && (mode === 'production' || backendRealtimeEnabled);
   if (mode === 'production') {
     const origin = (env.VITE_API_BASE_URL || '').trim();
     if (!origin) {
@@ -22,12 +45,22 @@ export default defineConfig(({ mode }) => {
   }
   return {
   plugins: [react()],
+  define: {
+    'import.meta.env.VITE_REALTIME_ENABLED': JSON.stringify(String(realtimeEnabled))
+  },
+  build: {
+    rollupOptions: {
+      external: existsSync(resolve(process.cwd(), 'node_modules/socket.io-client'))
+        ? []
+        : ['socket.io-client']
+    }
+  },
   server: {
     host: 'localhost',
     port: 5173,
     https: tlsKeyPath ? { key: readFileSync(tlsKeyPath), cert: readFileSync(tlsCertPath) } : undefined,
     proxy: {
-      ...(env.VITE_REALTIME_ENABLED === 'true' ? {
+      ...(realtimeEnabled ? {
         '/socket.io': {
           target: process.env.JOMMA_API_PROXY_TARGET || 'http://127.0.0.1:5000',
           changeOrigin: true,

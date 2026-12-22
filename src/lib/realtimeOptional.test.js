@@ -36,7 +36,7 @@ describe('realtime optional adapter', () => {
     vi.useFakeTimers();
     const documentRef = { hidden: false };
     const refresh = vi.fn().mockResolvedValue(true);
-    const poller = createFallbackPoller({ refresh, documentRef, timerRef: window });
+    const poller = createFallbackPoller({ refresh, documentRef, timerRef: globalThis });
     poller.start();
     await vi.advanceTimersByTimeAsync(30000);
     expect(refresh).toHaveBeenCalledWith({ keys: ['notifications', 'transfers', 'transferStats', 'payments', 'receipts'] });
