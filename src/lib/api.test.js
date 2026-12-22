@@ -105,6 +105,25 @@ describe('frontend session storage', () => {
     expect(first).toEqual(second);
   });
 
+  it('retries a read once when the database is temporarily unavailable', async () => {
+    vi.useFakeTimers();
+    const unavailable=new Response(JSON.stringify({
+      success:false,
+      error:{code:'DATABASE_UNAVAILABLE',message:'The database is temporarily unavailable. Please retry in a moment.'}
+    }),{status:503,headers:{'content-type':'application/json'}});
+    const success=new Response(JSON.stringify({success:true,data:[{_id:'transfer-1'}]}),{
+      status:200,
+      headers:{'content-type':'application/json'}
+    });
+    const fetchMock=vi.fn().mockResolvedValueOnce(unavailable).mockResolvedValueOnce(success);
+    vi.stubGlobal('fetch',fetchMock);
+
+    const responsePromise=get('/transfers');
+    await vi.advanceTimersByTimeAsync(750);
+    await expect(responsePromise).resolves.toMatchObject({success:true,data:[{_id:'transfer-1'}]});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('accepts CSV downloads and preserves the server-provided filename', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('Reference\r\nTRF-1\r\n',{
       status:200,
@@ -174,6 +193,19 @@ describe('frontend session storage', () => {
     await expect(api('/auth/login',{method:'POST',body:'{}'})).rejects.toMatchObject({
       status:500,
       requestId:'request-123'
+    });
+  });
+
+  it('shows safe field names when the API rejects a validated request', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success:false,
+      error:{code:'VALIDATION_ERROR',message:'The submitted data is invalid.',fields:['assignedAgent'],requestId:'request-456'}
+    }),{status:400,headers:{'content-type':'application/json'}})));
+
+    await expect(api('/transfers/transfer-1/assign',{method:'POST',body:'{}'})).rejects.toMatchObject({
+      code:'VALIDATION_ERROR',
+      message:'The submitted data is invalid. Fields: assignedAgent.',
+      requestId:'request-456'
     });
   });
 

@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
   return {
   plugins: [react()],
   server: {
-    host: '127.0.0.1',
+    host: 'localhost',
     port: 5173,
     https: tlsKeyPath ? { key: readFileSync(tlsKeyPath), cert: readFileSync(tlsCertPath) } : undefined,
     proxy: {

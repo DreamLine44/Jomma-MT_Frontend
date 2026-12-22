@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { initialPasswordPolicyError, passwordPolicyError } from './passwordPolicy';
 
 describe('password policies', () => {
-  it('allows a less strict but bounded admin-provided initial password', () => {
-    expect(initialPasswordPolicyError('short1!')).toBe('');
-    expect(initialPasswordPolicyError('tiny1')).not.toBe('');
-    expect(initialPasswordPolicyError('1234567')).not.toBe('');
+  it('allows a strong bounded admin-provided initial password', () => {
+    expect(initialPasswordPolicyError('initial12345')).toBe('');
+    expect(initialPasswordPolicyError('short1!')).not.toBe('');
+    expect(initialPasswordPolicyError('123456789012')).not.toBe('');
     expect(initialPasswordPolicyError('é'.repeat(37))).toMatch(/72 UTF-8 bytes/);
   });
 

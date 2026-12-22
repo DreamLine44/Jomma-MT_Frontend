@@ -197,7 +197,8 @@ export async function api(path, options = {}, retry = true) {
     });
   }
   if (!res.ok || json.success === false) {
-    const message = json.error?.message || json.message || `Request failed (${res.status})`;
+    const invalidFields = Array.isArray(json.error?.fields) ? json.error.fields.filter(field => typeof field === 'string') : [];
+    const message = `${json.error?.message || json.message || `Request failed (${res.status})`}${invalidFields.length ? ` Fields: ${invalidFields.join(', ')}.` : ''}`;
     throw new ApiError(message, {
       status: res.status,
       code: json.error?.code || 'REQUEST_FAILED',
@@ -209,7 +210,15 @@ export async function api(path, options = {}, retry = true) {
 export const get = (path) => {
   const key = `${accessToken}:${path}`;
   if (inFlightGets.has(key)) return inFlightGets.get(key);
-  const request = api(path).finally(() => {
+  const request = (async () => {
+    try {
+      return await api(path);
+    } catch (error) {
+      if (error.code !== 'DATABASE_UNAVAILABLE') throw error;
+      await new Promise(resolve => globalThis.setTimeout(resolve, 750));
+      return api(path);
+    }
+  })().finally(() => {
     if (inFlightGets.get(key) === request) inFlightGets.delete(key);
   });
   inFlightGets.set(key, request);
