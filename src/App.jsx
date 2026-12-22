@@ -451,7 +451,7 @@ function Wallets({data,isAgent=false,setModal,setSelected,canAdjust=false,isSupe
     }
   };
   const statementFilters=<><div className="transfer-filters wallet-statement-filters">
-    <label><span>Statement period</span><select value={period} onChange={event=>updatePeriod(event.target.value)}><option value="sinceLastFunding">Since last confirmed admin funding</option>{datePeriodOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+    <label><span>Statement period</span><select value={period} onChange={event=>updatePeriod(event.target.value)}><option value="sinceLastFunding">Since last admin deposit or credit</option>{datePeriodOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
     <label><span>From</span><input type="date" disabled={period==='sinceLastFunding'} value={fromDate} onChange={event=>{setFromDate(event.target.value);setPeriod('custom')}}/></label>
     <label><span>To</span><input type="date" disabled={period==='sinceLastFunding'} value={toDate} onChange={event=>{setToDate(event.target.value);setPeriod('custom')}}/></label>
     <label><span>Sort by</span><select value={sortOrder} onChange={event=>setSortOrder(event.target.value)}><option value="desc">Newest first</option><option value="asc">Oldest first</option></select></label>

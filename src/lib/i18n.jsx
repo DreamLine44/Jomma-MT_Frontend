@@ -216,7 +216,7 @@ const spanish = {
   'This year': 'Este año',
   'Last year': 'El año pasado',
   'Custom range': 'Periodo personalizado',
-  'Since last confirmed admin funding': 'Desde el último ingreso confirmado por el administrador',
+  'Since last admin deposit or credit': 'Desde el último depósito o crédito del administrador',
   'Download matching records (CSV)': 'Descargar registros coincidentes (CSV)',
   'Download matching receipts (ZIP)': 'Descargar recibos coincidentes (ZIP)',
   'Download statement (CSV)': 'Descargar extracto (CSV)',
