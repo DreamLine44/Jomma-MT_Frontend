@@ -124,6 +124,30 @@ describe('frontend session storage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('retries an idempotent mutation once when the API proxy is temporarily unavailable', async () => {
+    vi.useFakeTimers();
+    const unavailable=new Response(JSON.stringify({
+      success:false,
+      error:{code:'API_PROXY_UNAVAILABLE',message:'Backend API is unavailable.'}
+    }),{status:502,headers:{'content-type':'application/json'}});
+    const success=new Response(JSON.stringify({success:true,data:{status:'PAID'}}),{
+      status:200,
+      headers:{'content-type':'application/json'}
+    });
+    const fetchMock=vi.fn().mockResolvedValueOnce(unavailable).mockResolvedValueOnce(success);
+    vi.stubGlobal('fetch',fetchMock);
+
+    const responsePromise=post('/payments/transfers/transfer-1/payout',{
+      recipientConfirmed:true,
+      recipientName:'Ali Jadama',
+      recipientPhone:'758595944'
+    },'payout-retry-key');
+    await vi.advanceTimersByTimeAsync(750);
+    await expect(responsePromise).resolves.toMatchObject({success:true,data:{status:'PAID'}});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].headers.get('Idempotency-Key')).toBe('payout-retry-key');
+  });
+
   it('accepts CSV downloads and preserves the server-provided filename', async () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('Reference\r\nTRF-1\r\n',{
       status:200,

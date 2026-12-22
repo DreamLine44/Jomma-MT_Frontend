@@ -139,21 +139,36 @@ async function rotateToken() {
   sessionStorage.setItem('jm_access', accessToken);
   sessionStorage.setItem('jm_refresh', json.data.refreshToken);
 }
-export async function api(path, options = {}, retry = true) {
+const waitForTransientRetry = () => new Promise(resolve => globalThis.setTimeout(resolve, 750));
+
+export async function api(path, options = {}, retry = true, transientRetry = true) {
   assertSecureApiTransport();
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   headers.set('Accept-Language', getLanguage());
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+  const method = String(options.method || 'GET').toUpperCase();
+  const canRetryTransient = method === 'GET' || headers.has('Idempotency-Key');
   let res;
   try {
     res = await fetchWithTimeout(`${API_BASE}${path}`, { ...options, headers });
   } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError('Cannot reach the JT Transfer API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
+    if (error instanceof ApiError) {
+      if (transientRetry && canRetryTransient && error.code === 'API_UNREACHABLE') {
+        await waitForTransientRetry();
+        return api(path, options, retry, false);
+      }
+      throw error;
+    }
+    const unreachable = new ApiError('Cannot reach the JT Transfer API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
+    if (transientRetry && canRetryTransient) {
+      await waitForTransientRetry();
+      return api(path, options, retry, false);
+    }
+    throw unreachable;
   }
   if (res.status === 401 && retry && !['/auth/login','/auth/register','/auth/refresh'].includes(path)) {
-    try { refreshing ||= rotateToken(); await refreshing; refreshing = null; return api(path, options, false); }
+    try { refreshing ||= rotateToken(); await refreshing; refreshing = null; return api(path, options, false, transientRetry); }
     catch (e) {
       refreshing = null;
       if (e.status === 400 || e.status === 401 || ['INVALID_REFRESH_TOKEN','INVALID_TOKEN'].includes(e.code)) {
@@ -173,21 +188,31 @@ export async function api(path, options = {}, retry = true) {
     const message = res.status >= 500
       ? `The API returned a non-JSON server error (HTTP ${res.status}). Check that the backend is running and the API proxy target is correct.`
       : `The API returned an unexpected response type (HTTP ${res.status}). Check the API base URL and proxy configuration.`;
-    throw new ApiError(message, {
+    const responseError = new ApiError(message, {
       status: res.status,
       code: res.status >= 500 ? 'NON_JSON_SERVER_ERROR' : 'UNEXPECTED_RESPONSE_TYPE',
       requestId: res.headers.get('x-request-id')
     });
+    if (transientRetry && canRetryTransient && responseError.code === 'NON_JSON_SERVER_ERROR') {
+      await waitForTransientRetry();
+      return api(path, options, retry, false);
+    }
+    throw responseError;
   }
   let json;
   try {
     json = await res.json();
   } catch {
-    throw new ApiError('The API returned invalid JSON. Check the backend response and API proxy configuration.', {
+    const invalidJsonError = new ApiError('The API returned invalid JSON. Check the backend response and API proxy configuration.', {
       status: res.status,
       code: 'INVALID_API_RESPONSE',
       requestId: res.headers.get('x-request-id')
     });
+    if (transientRetry && canRetryTransient && res.status >= 500) {
+      await waitForTransientRetry();
+      return api(path, options, retry, false);
+    }
+    throw invalidJsonError;
   }
   if (!json || typeof json !== 'object' || Array.isArray(json) || typeof json.success !== 'boolean') {
     throw new ApiError('The API returned an unexpected JSON response. Check that the API base URL points to the JT Transfer backend.', {
@@ -199,26 +224,23 @@ export async function api(path, options = {}, retry = true) {
   if (!res.ok || json.success === false) {
     const invalidFields = Array.isArray(json.error?.fields) ? json.error.fields.filter(field => typeof field === 'string') : [];
     const message = `${json.error?.message || json.message || `Request failed (${res.status})`}${invalidFields.length ? ` Fields: ${invalidFields.join(', ')}.` : ''}`;
-    throw new ApiError(message, {
+    const requestError = new ApiError(message, {
       status: res.status,
       code: json.error?.code || 'REQUEST_FAILED',
       requestId: json.error?.requestId || res.headers.get('x-request-id')
     });
+    if (transientRetry && canRetryTransient && ['DATABASE_UNAVAILABLE', 'API_PROXY_UNAVAILABLE'].includes(requestError.code)) {
+      await waitForTransientRetry();
+      return api(path, options, retry, false);
+    }
+    throw requestError;
   }
   return json;
 }
 export const get = (path) => {
   const key = `${accessToken}:${path}`;
   if (inFlightGets.has(key)) return inFlightGets.get(key);
-  const request = (async () => {
-    try {
-      return await api(path);
-    } catch (error) {
-      if (error.code !== 'DATABASE_UNAVAILABLE') throw error;
-      await new Promise(resolve => globalThis.setTimeout(resolve, 750));
-      return api(path);
-    }
-  })().finally(() => {
+  const request = api(path).finally(() => {
     if (inFlightGets.get(key) === request) inFlightGets.delete(key);
   });
   inFlightGets.set(key, request);
