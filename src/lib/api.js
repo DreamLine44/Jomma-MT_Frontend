@@ -68,6 +68,15 @@ export function createIdempotencyKey() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
+export function createPayloadIdempotencyKeyResolver() {
+  const keysByPayload = new Map();
+  return payload => {
+    const serialized = JSON.stringify(payload);
+    if (!keysByPayload.has(serialized)) keysByPayload.set(serialized, createIdempotencyKey());
+    return keysByPayload.get(serialized);
+  };
+}
+
 export function saveSession(data) {
   accessToken = data.accessToken || '';
   sessionStorage.setItem('jm_access', accessToken);
@@ -92,7 +101,7 @@ async function rotateToken() {
     res = await fetchWithTimeout(`${API_BASE}/auth/refresh`, { method:'POST', headers:{'Content-Type':'application/json','Accept-Language':getLanguage()}, body:JSON.stringify({ userId, refreshToken }) });
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw new ApiError('Cannot reach the Jomma-MT API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
+    throw new ApiError('Cannot reach the JT Transfer API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
   }
   if (!(res.headers.get('content-type') || '').toLowerCase().includes('application/json')) {
     throw new ApiError('The API returned an unexpected response type while refreshing your session. Check the API base URL and proxy configuration.', {
@@ -141,7 +150,7 @@ export async function api(path, options = {}, retry = true) {
     res = await fetchWithTimeout(`${API_BASE}${path}`, { ...options, headers });
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw new ApiError('Cannot reach the Jomma-MT API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
+    throw new ApiError('Cannot reach the JT Transfer API. Check that the backend is running and reachable.', { code: 'API_UNREACHABLE' });
   }
   if (res.status === 401 && retry && !['/auth/login','/auth/register','/auth/refresh'].includes(path)) {
     try { refreshing ||= rotateToken(); await refreshing; refreshing = null; return api(path, options, false); }
@@ -181,7 +190,7 @@ export async function api(path, options = {}, retry = true) {
     });
   }
   if (!json || typeof json !== 'object' || Array.isArray(json) || typeof json.success !== 'boolean') {
-    throw new ApiError('The API returned an unexpected JSON response. Check that the API base URL points to the Jomma-MT backend.', {
+    throw new ApiError('The API returned an unexpected JSON response. Check that the API base URL points to the JT Transfer backend.', {
       status: res.status,
       code: 'INVALID_API_RESPONSE',
       requestId: res.headers.get('x-request-id')

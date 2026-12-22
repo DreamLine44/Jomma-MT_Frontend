@@ -18,6 +18,8 @@ const spanish = {
   'Audit Trail': 'Registro de auditoría',
   'Notifications': 'Notificaciones',
   'Account Security': 'Seguridad de la cuenta',
+  'Go to Overview': 'Ir al resumen',
+  'Go to Account Security': 'Ir a seguridad de la cuenta',
   'WORKSPACE': 'ESPACIO DE TRABAJO',
   'MANAGEMENT': 'ADMINISTRACIÓN',
   'PERSONAL': 'PERSONAL',
@@ -61,7 +63,7 @@ const spanish = {
   'Review the financial entries behind wallet movements.': 'Revisa los asientos financieros de los movimientos de billetera.',
   'A traceable history of important administrative activity.': 'Un historial rastreable de la actividad administrativa importante.',
   'Updates about transfers, wallet funding and account activity.': 'Novedades sobre transferencias, fondos de billeteras y actividad de la cuenta.',
-  'Manage your Jomma-MT workspace.': 'Gestiona tu espacio de trabajo de Jomma-MT.',
+  'Manage your JT Transfer workspace.': 'Gestiona tu espacio de trabajo de JT Transfer.',
   'Some workspace information could not be loaded.': 'No se pudo cargar parte de la información del espacio de trabajo.',
   'Try again': 'Reintentar',
   'Updating workspace data…': 'Actualizando los datos del espacio de trabajo…',
@@ -156,6 +158,11 @@ const spanish = {
   'Request a transfer': 'Solicitar una transferencia',
   'Submit a new transfer request': 'Enviar una nueva solicitud de transferencia',
   'Agent wallet overview': 'Resumen de billeteras de agentes',
+  'User wallet overview': 'Resumen de billeteras de usuarios',
+  'Manage and audit every user wallet across EUR, GBP and GMD.': 'Gestiona y audita las billeteras de todos los usuarios en EUR, GBP y GMD.',
+  'USER POOL': 'FONDOS DE USUARIOS',
+  'Adjust funds': 'Ajustar fondos',
+  'Reduce funds': 'Reducir fondos',
   'Available and reserved balances by currency': 'Saldos disponibles y reservados por moneda',
   'View wallets': 'Ver billeteras',
   'Wallet balances are currently unavailable. Use the workspace retry action above to try again.': 'Los saldos de billetera no están disponibles. Usa el botón para reintentar del espacio de trabajo.',
@@ -195,6 +202,25 @@ const spanish = {
   'Search all transfers by reference, recipient or phone…': 'Buscar transferencias por referencia, destinatario o teléfono…',
   'Search by reference, sender, recipient or phone…': 'Buscar por referencia, remitente, destinatario o teléfono…',
   'Filter visible receipts…': 'Filtrar recibos visibles…',
+  'Download period': 'Periodo de descarga',
+  'Statement period': 'Periodo del extracto',
+  'All records': 'Todos los registros',
+  'Today': 'Hoy',
+  'Yesterday': 'Ayer',
+  'Last 7 days': 'Últimos 7 días',
+  'Last 30 days': 'Últimos 30 días',
+  'This week': 'Esta semana',
+  'Last week': 'La semana pasada',
+  'This month': 'Este mes',
+  'Last month': 'El mes pasado',
+  'This year': 'Este año',
+  'Last year': 'El año pasado',
+  'Custom range': 'Periodo personalizado',
+  'Since last confirmed admin funding': 'Desde el último ingreso confirmado por el administrador',
+  'Download matching records (CSV)': 'Descargar registros coincidentes (CSV)',
+  'Download matching receipts (ZIP)': 'Descargar recibos coincidentes (ZIP)',
+  'Download statement (CSV)': 'Descargar extracto (CSV)',
+  'Statements include confirmed deposits, wallet adjustments, transfer reservations, released funds and payouts. The running balance excludes money already paid out.': 'Los extractos incluyen ingresos confirmados, ajustes de billetera, fondos reservados para transferencias, fondos liberados y pagos. El saldo corriente excluye el dinero ya pagado.',
   'Status': 'Estado',
   'All statuses': 'Todos los estados',
   'From': 'Desde',
@@ -287,9 +313,11 @@ const spanish = {
   'Changing your password revokes all existing sessions.': 'Al cambiar la contraseña se revocan todas las sesiones existentes.',
   'Profile details': 'Datos del perfil',
   'Update the name displayed in your workspace.': 'Actualiza el nombre que se muestra en tu espacio de trabajo.',
+  'Update the name and phone number shown for your account.': 'Actualiza el nombre y el número de teléfono asociados a tu cuenta.',
   'Display name': 'Nombre visible',
   'Save profile name': 'Guardar nombre del perfil',
   'Your profile name was updated.': 'Se actualizó el nombre de tu perfil.',
+  'Your profile details were updated.': 'Se actualizaron los datos de tu perfil.',
   'Provide a name of 1–100 characters.': 'Introduce un nombre de entre 1 y 100 caracteres.',
   'Current password': 'Contraseña actual',
   'Confirm new password': 'Confirmar nueva contraseña',
@@ -361,7 +389,7 @@ const spanish = {
   'Payout note (optional)': 'Nota del desembolso (opcional)',
   'Optional note': 'Nota opcional',
   "I physically checked the recipient's name and phone against the live approved transfer. The details match exactly.": 'He comprobado físicamente el nombre y teléfono del destinatario en la transferencia aprobada activa. Los datos coinciden exactamente.',
-  'A receipt is a reference record, not authorization to pay. Only proceed after verifying the live transfer in Jomma-MT.': 'El recibo es un comprobante de referencia, no una autorización de pago. Continúa solo después de verificar la transferencia activa en Jomma-MT.',
+  'A receipt is a reference record, not authorization to pay. Only proceed after verifying the live transfer in JT Transfer.': 'El recibo es un comprobante de referencia, no una autorización de pago. Continúa solo después de verificar la transferencia activa en JT Transfer.',
   'Team member name': 'Nombre del miembro del equipo',
   'Phone number': 'Número de teléfono',
   'Account role': 'Rol de la cuenta',
@@ -426,7 +454,7 @@ const spanish = {
   'If an active account exists, reset instructions have been sent.': 'Si existe una cuenta activa, se han enviado instrucciones para restablecer la contraseña.',
   'For your security, API requests require HTTPS. Use localhost for same-computer development, or open this site using trusted HTTPS.': 'Por tu seguridad, las solicitudes a la API requieren HTTPS. Usa localhost para desarrollo en este equipo o abre el sitio con HTTPS de confianza.',
   'The API request timed out. Refresh to confirm the latest data or transaction status before trying again.': 'La solicitud a la API agotó el tiempo de espera. Actualiza para confirmar los datos o el estado de la transacción antes de volver a intentarlo.',
-  'Cannot reach the Jomma-MT API. Check that the backend is running and reachable.': 'No se puede conectar con la API de Jomma-MT. Comprueba que el backend esté en ejecución y accesible.',
+  'Cannot reach the JT Transfer API. Check that the backend is running and reachable.': 'No se puede conectar con la API de JT Transfer. Comprueba que el backend esté en ejecución y accesible.',
   'The API returned a non-JSON server error. Check that the backend is running and the API proxy target is correct.': 'La API devolvió un error del servidor no JSON. Comprueba que el backend esté en ejecución y que el destino del proxy sea correcto.',
   'Your session has expired. Please sign in again.': 'Tu sesión ha caducado. Inicia sesión de nuevo.',
   'The API returned an unexpected response shape.': 'La API devolvió una respuesta con un formato inesperado.',
@@ -685,11 +713,11 @@ export function LanguageProvider({ children }) {
 
   useEffect(() => {
     document.documentElement.lang = language;
-    document.title = language === 'es' ? 'Jomma-MT | Gestión de transferencias' : 'Jomma-MT | Transfer Management';
+    document.title = language === 'es' ? 'JT Transfer | Gestión de transferencias' : 'JT Transfer';
     const description = document.querySelector('meta[name="description"]');
     description?.setAttribute('content', language === 'es'
-      ? 'Gestión de transferencias y billeteras de agentes de Jomma-MT'
-      : 'Jomma-MT transfer and agent wallet management');
+      ? 'Gestión de transferencias y billeteras de agentes de JT Transfer'
+      : 'JT Transfer transfer and agent wallet management');
   }, [language]);
 
   const value = useMemo(() => ({ language, setLanguage, t }), [language, setLanguage, t]);

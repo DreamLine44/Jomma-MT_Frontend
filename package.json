@@ -11,7 +11,7 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "lint": "eslint src",
-    "test": "vitest run --pool=threads --maxWorkers=1 --fileParallelism=false"
+    "test": "vitest run --pool=forks --maxWorkers=1 --fileParallelism=false"
   },
   "dependencies": {
     "@vitejs/plugin-react": "5.1.2",

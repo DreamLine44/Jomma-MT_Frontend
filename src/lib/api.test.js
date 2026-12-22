@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, clearSession, createIdempotencyKey, get, isSecureApiTransport, post, put, saveSession, cachedUser } from './api';
+import { api, clearSession, createIdempotencyKey, createPayloadIdempotencyKeyResolver, get, isSecureApiTransport, post, put, saveSession, cachedUser } from './api';
 
 describe('frontend session storage', () => {
   beforeEach(() => sessionStorage.clear());
@@ -110,12 +110,12 @@ describe('frontend session storage', () => {
       status:200,
       headers:{
         'content-type':'text/csv; charset=utf-8',
-        'content-disposition':'attachment; filename=Jomma-MT-transactions.csv'
+        'content-disposition':'attachment; filename=JT-Transfer-transactions.csv'
       }
     })));
 
     const response=await api('/transfers/export');
-    expect(response.filename).toBe('Jomma-MT-transactions.csv');
+    expect(response.filename).toBe('JT-Transfer-transactions.csv');
     expect(await response.blob.text()).toContain('TRF-1');
   });
 
@@ -124,12 +124,12 @@ describe('frontend session storage', () => {
       status:200,
       headers:{
         'content-type':'application/zip',
-        'content-disposition':'attachment; filename=Jomma-MT-receipts.zip'
+        'content-disposition':'attachment; filename=JT-Transfer-receipts.zip'
       }
     })));
 
     const response=await api('/transfers/receipts/archive');
-    expect(response.filename).toBe('Jomma-MT-receipts.zip');
+    expect(response.filename).toBe('JT-Transfer-receipts.zip');
     expect(await response.blob.text()).toBe('PK\u0003\u0004');
   });
 
@@ -152,7 +152,7 @@ describe('frontend session storage', () => {
     vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     await expect(api('/health')).rejects.toMatchObject({
       code:'API_UNREACHABLE',
-      message:'Cannot reach the Jomma-MT API. Check that the backend is running and reachable.'
+      message:'Cannot reach the JT Transfer API. Check that the backend is running and reachable.'
     });
   });
 
@@ -237,5 +237,15 @@ describe('frontend session storage', () => {
 
   it('creates a non-empty idempotency key in local browser contexts', () => {
     expect(createIdempotencyKey()).toMatch(/^[a-zA-Z0-9-]+$/);
+  });
+
+  it('reuses an idempotency key only for an identical payload', () => {
+    const keyForPayload = createPayloadIdempotencyKeyResolver();
+    const original = { amount: 10, currency: 'EUR' };
+    const key = keyForPayload(original);
+
+    expect(keyForPayload({ amount: 10, currency: 'EUR' })).toBe(key);
+    expect(keyForPayload({ amount: 11, currency: 'EUR' })).not.toBe(key);
+    expect(keyForPayload(original)).toBe(key);
   });
 });
