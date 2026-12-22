@@ -27,6 +27,13 @@ export default defineConfig(({ mode }) => {
     port: 5173,
     https: tlsKeyPath ? { key: readFileSync(tlsKeyPath), cert: readFileSync(tlsCertPath) } : undefined,
     proxy: {
+      ...(env.VITE_REALTIME_ENABLED === 'true' ? {
+        '/socket.io': {
+          target: process.env.JOMMA_API_PROXY_TARGET || 'http://127.0.0.1:5000',
+          changeOrigin: true,
+          ws: true
+        }
+      } : {}),
       '/api/v1': {
         target: process.env.JOMMA_API_PROXY_TARGET || 'http://127.0.0.1:5000',
         changeOrigin: true,

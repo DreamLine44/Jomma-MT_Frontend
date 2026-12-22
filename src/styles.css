@@ -208,6 +208,20 @@ td small,.block{color:#78849a;font-size:10px}
 .error-box{font-size:12px}
 .page-footer{color:#78849a;font-size:10px}
 .load-error{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 18px;padding:15px 18px;border:1px solid #f0d7b8;border-radius:10px;background:#fff9ef;color:#805d2e}
+.realtime-unavailable{
+  display:flex;
+  align-items:flex-start;
+  gap:9px;
+  margin:0 0 18px;
+  padding:12px 14px;
+  border:1px solid #d9e4f2;
+  border-radius:10px;
+  background:#f7f9fd;
+  color:#536b8d;
+  font-size:12px;
+  line-height:1.5;
+}
+.realtime-unavailable svg{flex:0 0 auto;margin-top:1px}
 .load-error b{font-size:13px}
 .load-error p{margin:5px 0 0;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .auth-shell{background:radial-gradient(circle at 16% 12%,#eef0ff 0,transparent 30%),linear-gradient(135deg,#f7f8fc,#fff 55%,#f0f4ff)}
@@ -579,12 +593,132 @@ td small,.block,.field small,.btn.small,.badge{font-size:12px}
 .transfer-filters label{display:grid;gap:6px;min-width:0;color:#52675f;font-size:12px;font-weight:600}
 .transfer-filters input,.transfer-filters select{width:100%;height:40px;padding:0 10px;border:1px solid #dfe7e2;border-radius:8px;background:#fff;color:#243a32;font:inherit}
 .transfer-filters input:focus,.transfer-filters select:focus{outline:none;border-color:#4389e8;box-shadow:0 0 0 3px #e4f0ff}
-.transfer-view-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;padding:10px;border:1px solid #e3eaf3;border-radius:12px;background:#f8fafc}
-.transfer-view-tabs button{min-height:38px;padding:8px 13px;border:1px solid transparent;border-radius:9px;background:transparent;color:#5b708e;font:600 12px inherit;cursor:pointer}
-.transfer-view-tabs button:hover{background:#fff;color:#1b5799;border-color:#dce6f3}
-.transfer-view-tabs button.active{background:#fff;color:#174f95;border-color:#bcd2ef;box-shadow:0 2px 8px rgba(31,91,153,.08)}
-.transfer-view-tabs button:focus-visible{outline:3px solid #6aa9ff;outline-offset:2px}
+.transfer-workspace{padding:22px}
+.transfer-overview-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+  margin-bottom:16px;
+}
+.transfer-overview-card{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:76px;
+  padding:14px 16px;
+  border:1px solid #dde7f4;
+  border-radius:13px;
+  background:#fff;
+  box-shadow:0 4px 14px rgba(20,49,90,.04);
+  border-top-width:1px;
+  border-right-width:1px;
+  border-bottom-width:1px;
+  font:inherit;
+  text-align:left;
+  cursor:pointer;
+}
+.transfer-overview-card:hover{border-color:#b7c9e3;box-shadow:0 6px 18px rgba(20,49,90,.08)}
+.transfer-overview-card[aria-pressed="true"]{border-color:#79a5d8;box-shadow:0 0 0 3px #e8f2ff}
+.transfer-overview-card:focus-visible{outline:3px solid #6aa9ff;outline-offset:2px}
+.transfer-overview-card span{color:#627590;font-size:12px;font-weight:700}
+.transfer-overview-card b{color:#173c69;font-size:26px;line-height:1}
+.transfer-overview-card.attention{border-left:4px solid #d9973e}
+.transfer-overview-card.progress{border-left:4px solid #397fd5}
+.transfer-overview-card.complete{border-left:4px solid #23936a}
+.transfer-overview-card.closed{border-left:4px solid #8a98ad}
+.transfer-toolbar{margin-top:4px}
+.advanced-transfer-filters{
+  margin:12px 0 16px;
+  border:1px solid #dde6f2;
+  border-radius:12px;
+  background:#fbfcff;
+}
+.advanced-transfer-filters summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:12px 14px;
+  color:#294d7a;
+  font-size:13px;
+  font-weight:700;
+  cursor:pointer;
+  list-style:none;
+}
+.advanced-transfer-filters summary::-webkit-details-marker{display:none}
+.advanced-transfer-filters summary:after{content:'+';font-size:18px;color:#56759a}
+.advanced-transfer-filters[open] summary:after{content:'−'}
+.advanced-transfer-filters summary span{margin-left:auto;color:#73859d;font-size:11px;font-weight:500}
+.advanced-transfer-filters .transfer-filters{padding:14px}
+.priority-transfer-section,.all-transfer-section{margin-top:18px}
+.section-title-row{
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:16px;
+  margin-bottom:12px;
+}
+.section-title-row h3{margin:0;color:#173c69;font-size:16px}
+.section-title-row p{margin:4px 0 0;color:#6a7c96;font-size:12px}
+.section-title-row>span{color:#6a7c96;font-size:12px;font-weight:700;white-space:nowrap}
+.priority-transfer-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+}
+.priority-transfer-card{
+  min-width:0;
+  padding:15px;
+  border:1px solid #dbe6f3;
+  border-radius:14px;
+  background:linear-gradient(155deg,#fff 0%,#f8fbff 100%);
+  box-shadow:0 5px 16px rgba(19,52,93,.055);
+}
+.priority-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.priority-card-top b,.priority-card-top small{display:block}
+.priority-card-top b{color:#173b68;font-size:13px}
+.priority-card-top small{margin-top:4px;color:#71829b;font-size:11px}
+.priority-card-route{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center;
+  gap:8px;
+  margin:14px 0;
+  color:#536b8d;
+  font-size:11px;
+}
+.priority-card-route span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.priority-card-route svg{color:#6f91bd}
+.priority-card-amount{display:flex;align-items:end;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid #e5ebf4}
+.priority-card-amount span{color:#71829b;font-size:11px}
+.priority-card-amount b{color:#163d70;font-size:18px}
+.priority-card-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.priority-card-note{color:#6f8098;font-size:11px}
+.all-transfer-section .table-wrap{border-radius:12px}
+@media(max-width:980px){
+  .transfer-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .priority-transfer-grid{grid-template-columns:1fr}
+}
+@media(max-width:560px){
+  .transfer-workspace{padding:15px}
+  .transfer-overview-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .transfer-overview-card{min-height:68px;padding:12px}
+  .transfer-overview-card span{font-size:11px}
+  .transfer-overview-card b{font-size:22px}
+  .advanced-transfer-filters summary span{display:none}
+  .section-title-row{align-items:flex-start}
+  .priority-transfer-card{padding:14px}
+}
 .transfer-export-note{margin:-5px 0 14px;color:#718079;font-size:12px;line-height:1.45}
+.ref-link{padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ref-link:hover .ref,.ref-link:focus-visible .ref{color:#174f95;text-decoration:underline;text-underline-offset:3px}
+.ref-link:focus-visible{outline:2px solid #6aa9ff;outline-offset:3px;border-radius:4px}
+.transfer-details-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.transfer-details-grid>div{display:grid;gap:5px;padding:12px;border:1px solid #e4eaf3;border-radius:10px;background:#f8fafc}
+.transfer-details-grid span{color:#6d7b91;font-size:12px}
+.transfer-details-grid b{color:#243b5f;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:560px){.transfer-details-grid{grid-template-columns:1fr}}
 .skip-link{
   position:fixed;
   top:10px;

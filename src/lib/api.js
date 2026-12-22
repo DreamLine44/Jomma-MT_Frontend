@@ -5,6 +5,9 @@ const API_TIMEOUT_MS = 20000;
 const API_BASE = import.meta.env.DEV
   ? '/api/v1'
   : `${configuredOrigin || window.location.origin}/api/v1`;
+export const API_ORIGIN = import.meta.env.DEV
+  ? window.location.origin
+  : configuredOrigin || window.location.origin;
 let accessToken = sessionStorage.getItem('jm_access') || '';
 let refreshing = null;
 const inFlightGets = new Map();
@@ -84,6 +87,9 @@ export function saveSession(data) {
   if (data.user?.id) sessionStorage.setItem('jm_user_id', data.user.id);
   if (data.user) sessionStorage.setItem('jm_user', JSON.stringify(data.user));
 }
+export function getAccessToken() {
+  return accessToken;
+}
 export function clearSession() {
   accessToken = '';
   ['jm_access','jm_refresh','jm_user_id','jm_user'].forEach(k => sessionStorage.removeItem(k));
@@ -149,9 +155,10 @@ export async function api(path, options = {}, retry = true, transientRetry = tru
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   const method = String(options.method || 'GET').toUpperCase();
   const canRetryTransient = method === 'GET' || headers.has('Idempotency-Key');
+  const fetchOptions = method === 'GET' ? { ...options, cache: options.cache || 'no-store' } : options;
   let res;
   try {
-    res = await fetchWithTimeout(`${API_BASE}${path}`, { ...options, headers });
+    res = await fetchWithTimeout(`${API_BASE}${path}`, { ...fetchOptions, headers });
   } catch (error) {
     if (error instanceof ApiError) {
       if (transientRetry && canRetryTransient && error.code === 'API_UNREACHABLE') {

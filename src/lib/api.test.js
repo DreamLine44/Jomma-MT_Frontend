@@ -105,6 +105,13 @@ describe('frontend session storage', () => {
     expect(first).toEqual(second);
   });
 
+  it('requests fresh GET responses without browser cache', async () => {
+    const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({success:true,data:[]}),{status:200,headers:{'content-type':'application/json'}}));
+    vi.stubGlobal('fetch',fetchMock);
+    await api('/transfers');
+    expect(fetchMock.mock.calls[0][1].cache).toBe('no-store');
+  });
+
   it('retries a read once when the database is temporarily unavailable', async () => {
     vi.useFakeTimers();
     const unavailable=new Response(JSON.stringify({

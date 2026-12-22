@@ -6,18 +6,42 @@ import {
   SlidersHorizontal, Users, Wallet, X, RefreshCw, AlertTriangle, CheckCircle2, Copy, Mail, Building2,
   Clock3, Ban, Eye, Star
 } from 'lucide-react';
-import { api, get, post, patch, put, download, saveSession, clearSession, cachedUser, createPayloadIdempotencyKeyResolver, isSecureApiTransport } from './lib/api';
+import { api, get, post, patch, put, download, saveSession, clearSession, cachedUser, createPayloadIdempotencyKeyResolver, isSecureApiTransport, getAccessToken } from './lib/api';
 import { getLocale, LanguageToggle, Localized, useI18n } from './lib/i18n.jsx';
 import { initialPasswordPolicyError, passwordPolicyError } from './lib/passwordPolicy';
 import { activeAgentOptions } from './lib/agentOptions';
 import { dateRangeForPreset } from './lib/dateRanges';
 import { payoutRequestBody } from './lib/payout';
+import { createTransferFilters, defaultTransferView } from './lib/transferView';
+import {
+  connectRealtime,
+  disconnectRealtime,
+  createRealtimeActivityHandler,
+  createFallbackPoller
+} from './lib/realtimeOptional';
+import { transferMetricItems } from './lib/transferMetrics';
 
 const money = (minor, currency='GMD') => new Intl.NumberFormat(getLocale(), { style:'currency', currency, maximumFractionDigits:2 }).format((Number(minor)||0)/100);
 const date = value => value ? new Date(value).toLocaleDateString(getLocale(),{day:'2-digit',month:'short',year:'numeric'}) : '—';
 const shortId = value => value ? String(value).slice(-7).toUpperCase() : '—';
+const refreshKeysForPage = page => ({
+  Overview:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','users','pendingUsers','activeAgents','ledger'],
+  Transfers:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','ledger'],
+  Archive:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','ledger'],
+  'My Receipts':['notifications','receipts','transferStats'],
+  Wallets:['notifications','wallets','summary','fundings','ledger'],
+  'My Wallet':['notifications','wallets','fundings','ledger'],
+  Funding:['notifications','fundings','pendingFundingCount','wallets','summary','ledger'],
+  Payments:['notifications','payments','transfers','transferStats'],
+  Payouts:['notifications','payments','transfers','transferStats'],
+  'Team & Access':['notifications','users','pendingUsers','activeAgents'],
+  'Exchange Rates':['notifications','rates'],
+  History:['notifications','audit'],
+  Notifications:['notifications']
+}[page]||[]);
 const permissions = ['USERS_READ','USERS_WRITE','WALLETS_READ','WALLETS_FUND','WALLETS_ADJUST','TRANSFERS_READ','TRANSFERS_CREATE','TRANSFERS_APPROVE','TRANSFERS_ASSIGN','TRANSFERS_OVERRIDE_PRICING','TRANSFERS_CANCEL','LEDGER_READ','AUDIT_READ','RATES_READ','RATES_WRITE','BUSINESS_SETTINGS_WRITE'];
 const transferSortOptions = {
+  priority: ['priority', 'asc'],
   newest: ['createdAt', 'desc'],
   oldest: ['createdAt', 'asc'],
   reference: ['reference', 'asc'],
@@ -49,13 +73,6 @@ const transferStatusLabels = {
   REJECTED: 'Rejected',
   CANCELLED: 'Cancelled'
 };
-const transferViewOptions = [
-  ['AWAITING_APPROVAL', 'Awaiting approval'],
-  ['CONFIRMED', 'Confirmed & in progress'],
-  ['COMPLETED', 'Completed'],
-  ['CLOSED', 'Closed'],
-  ['ALL', 'All together']
-];
 const addTransferQueryFilters = (params, filters, query) => {
   if (query) params.set('q', query);
   if (filters.status) params.set('status', filters.status);
@@ -188,7 +205,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
   const role=user.role; const isAdmin=['SUPER_ADMIN','ADMIN'].includes(role); const isSuper=role==='SUPER_ADMIN'; const isAgent=role==='AGENT'; const isCustomer=role==='CUSTOMER'; const isApproved=user.status==='ACTIVE'; const can=useCallback(p=>isSuper||(Array.isArray(user.permissions)&&user.permissions.includes(p)),[isSuper,user.permissions]);
   const [data,setData]=useState({transfers:[],receipts:[],wallets:[],fundings:[],users:[],pendingUsers:[],activeAgents:[],transferAgents:[],payments:[],rates:[],ledger:[],notifications:[],notificationUnreadCount:0,pendingFundingCount:null,audit:[],summary:[],transferStats:null});
   const [pagination,setPagination]=useState({}); const [pageNumbers,setPageNumbers]=useState({});
-  const [transferFilters,setTransferFilters]=useState({status:'',view:['SUPER_ADMIN','ADMIN'].includes(user.role)?'AWAITING_APPROVAL':'CONFIRMED',period:'allTime',fromDate:'',toDate:'',sort:'newest'});
+  const [transferFilters,setTransferFilters]=useState(createTransferFilters);
   const [archiveView,setArchiveView]=useState('archived');
   const [teamView,setTeamView]=useState('all');
   const [historyResourceType,setHistoryResourceType]=useState('');
@@ -200,10 +217,12 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
   const supportMenuRef=useRef(null);
   const [createdInvitation,setCreatedInvitation]=useState(null);
   const [loading,setLoading]=useState(true); const [pendingKeys,setPendingKeys]=useState(new Set()); const [loadErrors,setLoadErrors]=useState([]); const [search,setSearch]=useState(''); const [filterQuery,setFilterQuery]=useState(''); const [modal,setModal]=useState(''); const [selected,setSelected]=useState(null); const [refreshKey,setRefreshKey]=useState(0); const [busy,setBusy]=useState(false); const requestSequence=useRef(0);
+  const [realtimeUnavailable,setRealtimeUnavailable]=useState(false);
   const pageNumbersRef=useRef(pageNumbers); pageNumbersRef.current=pageNumbers;
   const filterQueryRef=useRef(filterQuery); filterQueryRef.current=filterQuery;
   const transferFiltersRef=useRef(transferFilters); transferFiltersRef.current=transferFilters;
   const previousQueryState=useRef({pageNumbers,filterQuery,transferFilters});
+  const previousPageState=useRef({page,teamView,archiveView});
   useEffect(()=>{
     const closeProfileMenu=event=>{
       if(event.type==='keydown'&&event.key==='Escape'){setProfileMenuOpen(false);return;}
@@ -225,7 +244,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     };
   },[]);
   const refresh=useCallback(async({keys}={})=>{
-    if(!isApproved){setLoading(false);setPendingKeys(new Set());setLoadErrors([]);return;}
+    if(!isApproved){setLoading(false);setPendingKeys(new Set());setLoadErrors([]);return true;}
     const jobs=[['notifications','/notifications',true]];
     if(isAdmin){
       if(can('WALLETS_READ'))jobs.push(['fundings','/wallets/fundings',true],['summary','/wallets/summary',false]);
@@ -244,7 +263,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     if(isAgent)jobs.push(['fundings','/wallets/fundings',true],['pendingFundingCount','/wallets/fundings?status=PENDING_CONFIRMATION&limit=1',false],['transfers',page==='Archive'?`/transfers/archive?view=${archiveView}`:'/transfers',true],['transferStats','/transfers/summary',false],['wallets','/wallets/mine',false],['payments','/payments/mine',true],['ledger','/ledger/mine',true]);
     if(isCustomer)jobs.push(['transfers',page==='Archive'?`/transfers/archive?view=${archiveView}`:'/transfers',true],['receipts','/transfers/my/receipts',true],['transferStats','/transfers/summary',false]);
     const selectedJobs=keys?jobs.filter(([key])=>keys.includes(key)):jobs;
-    if(!selectedJobs.length)return;
+    if(!selectedJobs.length)return true;
     const requestId=++requestSequence.current;
     if(!keys)setLoading(true);
     if(keys)setLoadErrors(previous=>previous.filter(error=>!keys.includes(error.key)));
@@ -307,7 +326,47 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       setLoadErrors(previous=>keys?[...previous.filter(error=>!keys.includes(error.key)),...errors]:errors);
       if(!keys)setLoading(false);
     }
+    return errors.length===0;
   },[isAdmin,isAgent,isCustomer,isApproved,can,teamView,page,archiveView,historyResourceType,historyResourceId]);
+  const refreshRef=useRef(refresh);
+  refreshRef.current=refresh;
+  useEffect(()=>{
+    if(!isApproved)return undefined;
+    let active=true;
+    let adapter=null;
+    let poller=null;
+    const handleActivity=createRealtimeActivityHandler(keys=>refreshRef.current({keys}));
+    const onConnect=()=>{setRealtimeUnavailable(false);poller?.setConnected(true);};
+    const onDisconnect=()=>{setRealtimeUnavailable(true);poller?.setConnected(false);};
+    const visibilityChanged=()=>poller?.visibilityChanged();
+    const start=async()=>{
+      adapter=await connectRealtime(getAccessToken());
+      if(!active)return;
+      poller=createFallbackPoller({refresh:refreshRef.current});
+      poller.start();
+      if(!adapter){onDisconnect();return;}
+      adapter.on('activity',handleActivity);
+      adapter.on('connect',onConnect);
+      adapter.on('disconnect',onDisconnect);
+      adapter.on('connect_error',onDisconnect);
+      if(adapter.connected)onConnect();
+      else onDisconnect();
+    };
+    document.addEventListener('visibilitychange',visibilityChanged);
+    start();
+    return()=>{
+      active=false;
+      document.removeEventListener('visibilitychange',visibilityChanged);
+      poller?.stop();
+      if(adapter){
+        adapter.off('activity',handleActivity);
+        adapter.off('connect',onConnect);
+        adapter.off('disconnect',onDisconnect);
+        adapter.off('connect_error',onDisconnect);
+      }
+      disconnectRealtime();
+    };
+  },[isApproved]);
   useEffect(()=>{const timer=window.setTimeout(()=>setFilterQuery(search.trim()),300);return()=>window.clearTimeout(timer);},[search]);
   const changePage=(key,nextPage)=>setPageNumbers(previous=>({...previous,[key]:nextPage}));
   const changeHistoryResourceType=value=>{setHistoryResourceType(value);setPageNumbers(previous=>({...previous,audit:1}));};
@@ -323,7 +382,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
         period:'allTime',
         fromDate:'',
         toDate:'',
-        sort:'newest'
+        sort:'priority'
       });
       setPage('Transfers');
       return;
@@ -336,7 +395,20 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     if(action==='wallets'){setPage('Wallets');return;}
     if(action==='active-agents'){setTeamView('active-agents');setPage('Team & Access');}
   };
-  useEffect(()=>{refresh();},[refresh,refreshKey]);
+  useEffect(()=>{refreshRef.current();},[refreshKey]);
+  useEffect(()=>{
+    const previous=previousPageState.current;
+    const pageChanged=previous.page!==page;
+    const teamChanged=previous.teamView!==teamView;
+    const archiveChanged=previous.archiveView!==archiveView;
+    previousPageState.current={page,teamView,archiveView};
+    if((page==='Archive'||previous.page==='Archive')&&(pageChanged||archiveChanged)) {
+      refresh({keys:['transfers']});
+    }
+    if(page==='Team & Access'&&(pageChanged||teamChanged)) {
+      refresh({keys:['users','pendingUsers','activeAgents']});
+    }
+  },[page,teamView,archiveView,refresh]);
   useEffect(()=>{
     const previous=previousQueryState.current;
     const changedKeys=Object.keys(pageNumbers).filter(key=>pageNumbers[key]!==previous.pageNumbers[key]);
@@ -347,7 +419,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     const keys=[...new Set(changedKeys)].filter(key=>authorizedKeys.has(key));
     if(keys.length)refresh({keys});
   },[pageNumbers,filterQuery,transferFilters,role,isAdmin,isAgent,isCustomer,refresh]);
-  const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.',throwOnError=false}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}await refresh();setModal('');setSelected(null);notify(successMessage);return result;}catch(e){const detail=e.requestId?`${e.message} Request ID: ${e.requestId}`:e.message;notify(detail);if(throwOnError)throw e;return null;}finally{setBusy(false);}};
+  const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.',throwOnError=false}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}const keys=refreshKeysForPage(page);if(keys.length)await refresh({fresh:true,keys});setModal('');setSelected(null);notify(successMessage);return result;}catch(e){const detail=e.requestId?`${e.message} Request ID: ${e.requestId}`:e.message;notify(detail);if(throwOnError)throw e;return null;}finally{setBusy(false);}};
   const nav=isApproved?[
     {group:'WORKSPACE',items:[
       ['Overview',LayoutDashboard],
@@ -380,6 +452,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       <div className="content-area"><div className="page-heading"><div><div className="eyebrow">{activePage==='Overview'?'GOOD TO SEE YOU':`JOMMA-MT / ${activePage.toUpperCase()}`}</div><h1>{activePage==='Overview'?`Good ${new Date().getHours()<12?'morning':new Date().getHours()<18?'afternoon':'evening'}, ${firstName(user.name)}.`:activePage}</h1><p>{pageDescription(activePage,role)}</p></div><div className="heading-actions"><Button variant="secondary" size="small" icon={RefreshCw} onClick={refreshWorkspace}>Refresh</Button>{isApproved&&activePage==='Transfers'&&(isCustomer||isAgent||(isAdmin&&can('TRANSFERS_CREATE')&&can('TRANSFERS_ASSIGN')))&&<Button size="small" icon={Plus} onClick={()=>setModal('transfer')}>New transfer</Button>}</div></div>
       {!isApproved&&<div className="approval-notice" role="status"><ShieldCheck size={19}/><div><b>Activate your account</b><p>Open Account Security and use Activate account. Changing the initial password is recommended, but not required for activation.</p></div></div>}
       {loadErrors.length>0&&<div className="load-error" role="alert"><div><b>Some workspace information could not be loaded.</b><p>{loadErrors.map(error=>`${error.path}: ${error.message}${error.requestId?` (Reference ID: ${error.requestId})`:''}`).join(' · ')}</p></div><Button variant="secondary" size="small" onClick={()=>setRefreshKey(k=>k+1)}>Try again</Button></div>}
+      {realtimeUnavailable&&<div className="realtime-unavailable" role="status"><Activity size={16}/><span>Live updates are temporarily unavailable. The workspace continues to refresh through REST.</span></div>}
       {loading?<div className="skeleton-grid" aria-label="Loading workspace data"><div/><div/><div/><div/><div/></div>:<>
         {pendingKeys.size>0&&<div className="data-refreshing" role="status" aria-live="polite">Updating workspace data…</div>}
         {activePage==='Overview'&&<Overview user={user} data={data} pagination={pagination} isAdmin={isAdmin} isSuperAdmin={isSuper} isAgent={isAgent} canReadWallets={!isAdmin||can('WALLETS_READ')} canReadTransfers={!isAdmin||can('TRANSFERS_READ')} canReadUsers={!isAdmin||can('USERS_READ')} loadingWalletSummary={pendingKeys.has('summary')} walletSummaryError={loadErrors.find(error=>error.key==='summary')} canCreateTransfer={isApproved&&(!isAdmin||(can('TRANSFERS_CREATE')&&can('TRANSFERS_ASSIGN')))} canFund={isApproved&&(!isAdmin||can('WALLETS_FUND'))} canManageUsers={!isAdmin||can('USERS_READ')} setPage={setPage} setModal={setModal} setSelected={setSelected} onStatClick={openOverviewStat}/>}
@@ -401,7 +474,8 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       <footer className="page-footer"><span>© {new Date().getFullYear()} JT Transfer</span><span>Created by Alhassan Trawally</span><span>Version 1.0.0</span></footer>
       </div>
     </main>
-    {modal&&<ActionModal kind={modal} selected={selected} data={data} user={user} busy={busy} close={()=>{setModal('');setSelected(null)}} run={run}/>}
+    {modal==='transfer-details'&&<TransferDetailsModal transfer={selected} onClose={()=>{setModal('');setSelected(null)}}/>}
+    {modal&&modal!=='transfer-details'&&<ActionModal kind={modal} selected={selected} data={data} user={user} busy={busy} close={()=>{setModal('');setSelected(null)}} run={run}/>}
     {createdInvitation&&<InvitationModal invitation={createdInvitation} onClose={()=>setCreatedInvitation(null)}/>}
     {toast&&<div className="toast"><CheckCircle2 size={16}/><span>{t(toast)}</span><button aria-label="Dismiss notification" onClick={()=>notify('')}><X size={14}/></button></div>}
   </div></Localized>;
@@ -420,7 +494,7 @@ function Overview({user,data,pagination,isAdmin,isSuperAdmin,isAgent,canReadWall
   return <Localized><>
     <div className="welcome-banner"><div className="welcome-copy"><div className="banner-tag"><span/> YOUR OPERATIONS AT A GLANCE</div><h2>{isAdmin?'Clarity across every transaction.':isAgent?'Your wallet. Your transfers. One view.':'Your transfers, all in one place.'}</h2><p>{isAdmin?'Monitor activity, oversee agent balances and keep every movement accountable.':isAgent?'Stay on top of assigned transfers, wallet funding and payout records.':'Create a transfer request and follow its progress from agent assignment to payout.'}</p></div><div className="banner-art"><div className="art-globe"><div className="globe-grid"/><ArrowLeftRight size={30}/></div><div className="art-plane"><ArrowUpRight size={32}/></div><div className="art-phone"><div className="phone-mark">J</div><ShieldCheck size={22}/></div><span className="art-spark spark-one"/><span className="art-spark spark-two"/></div></div>
     <div className="stat-grid">{statCards.map(s=><button type="button" className={`stat-card ${s.action?'stat-card-link':''}`} key={s.label} onClick={s.action?()=>onStatClick(s.action):undefined} disabled={!s.action} aria-label={`${s.label}: ${s.value}. ${s.detail}.${s.action?' Open related records.':''}`}><span className="stat-card-content"><span className={`stat-icon ${s.tone}`}><Icon icon={s.icon} size={19}/></span><span className="stat-label">{s.label}</span><span className="stat-value">{s.value}</span><span className="stat-detail">{s.detail}</span></span>{s.action&&<ArrowUpRight className="stat-card-link-icon" size={16} aria-hidden="true"/>}</button>)}</div>
-    <div className="section-grid"><section className="panel main-panel"><div className="panel-head"><div><h3>Recent active transfers</h3><p>Latest unarchived activity across your workspace</p></div><button className="text-link" onClick={()=>setPage('Transfers')}>View all <span>→</span></button></div><Table columns={['REFERENCE','RECIPIENT','PAYOUT','STATUS','CREATED']} rows={transfers.filter(t=>!['CANCELLED','REJECTED','PAID'].includes(t.status)).slice(0,5)} empty={{title:'No active transfers',text:'New transfer records will appear here.'}} renderRow={t=><tr key={t._id}><td><b className="ref">{t.reference}</b></td><td><div className="primary-cell">{t.recipientName}</div><small>{t.recipientPhone}</small></td><td><b>{money(t.payoutAmountMinor,t.payoutCurrency)}</b></td><td><Badge value={t.status}/></td><td>{date(t.createdAt)}</td></tr>}/></section>
+    <div className="section-grid"><section className="panel main-panel"><div className="panel-head"><div><h3>Newest transactions</h3><p>Newest records appear first as soon as you sign in</p></div><button className="text-link" onClick={()=>setPage('Transfers')}>View all <span>→</span></button></div><Table columns={['REFERENCE','RECIPIENT','PAYOUT','STATUS','CREATED']} rows={transfers.filter(t=>!['CANCELLED','REJECTED','PAID'].includes(t.status)).slice(0,5)} empty={{title:'No active transfers',text:'New transfer records will appear here.'}} renderRow={t=><tr key={t._id}><td><b className="ref">{t.reference}</b></td><td><div className="primary-cell">{t.recipientName}</div><small>{t.recipientPhone}</small></td><td><b>{money(t.payoutAmountMinor,t.payoutCurrency)}</b></td><td><Badge value={t.status}/></td><td>{date(t.createdAt)}</td></tr>}/></section>
     <section className="panel quick-panel"><div className="panel-head"><div><h3>Quick actions</h3><p>Common tasks for your role</p></div></div><div className="quick-actions">{isAdmin&&<>{canCreateTransfer&&<button onClick={()=>setModal('transfer')}><span className="quick-icon mint"><Plus/></span><span><b>Create transfer</b><small>Record a new transfer</small></span><span className="quick-arrow">↗</span></button>}{canFund&&<button onClick={()=>setModal('funding')}><span className="quick-icon gold"><HandCoins/></span><span><b>Record funding</b><small>Log agent wallet funding</small></span><span className="quick-arrow">↗</span></button>}{canManageUsers&&<button onClick={()=>setPage('Team & Access')}><span className="quick-icon blue"><Users/></span><span><b>Manage team</b><small>Accounts and access</small></span><span className="quick-arrow">↗</span></button>}</>}{isAgent&&<><button onClick={()=>setPage('Funding')}><span className="quick-icon gold"><HandCoins/></span><span><b>Review funding</b><small>Confirm or dispute pending funds</small></span><span className="quick-arrow">↗</span></button><button onClick={()=>setPage('Transfers')}><span className="quick-icon mint"><ArrowLeftRight/></span><span><b>View assigned transfers</b><small>Check recipient details before payout</small></span><span className="quick-arrow">↗</span></button></>}{!isAdmin&&!isAgent&&<button onClick={()=>setModal('transfer')}><span className="quick-icon mint"><Plus/></span><span><b>Request a transfer</b><small>Submit a new transfer request</small></span><span className="quick-arrow">↗</span></button>}</div></section></div>
     {isAdmin&&canReadWallets&&<section className="panel wallet-overview"><div className="panel-head"><div><h3>{isSuperAdmin?'User wallet overview':'Agent wallet overview'}</h3><p>Available and reserved balances by currency</p></div><button className="text-link" onClick={()=>setPage('Wallets')}>View wallets →</button></div>{loadingWalletSummary?<div className="currency-grid" aria-label="Loading wallet balances">{['EUR','GBP','GMD'].map(currency=><div className="currency-card wallet-loading" key={currency}><span/><span/><span/></div>)}</div>:walletSummaryError&&!data.summary.length?<div className="wallet-summary-unavailable" role="status">Wallet balances are currently unavailable. Use the workspace retry action above to try again.</div>:<>{walletSummaryError&&<div className="wallet-summary-stale" role="status">Could not refresh balances. Showing the last loaded values.</div>}<div className="currency-grid">{totals.map(t=><div className="currency-card" key={t.currency}><div className="currency-top"><span className={`currency-symbol ${t.currency.toLowerCase()}`}>{t.currency==='EUR'?'€':t.currency==='GBP'?'£':'D'}</span><b>{t.currency}</b><span className="currency-tag">{isSuperAdmin?'USER POOL':'AGENT POOL'}</span></div><div className="currency-total">{money(t.available+t.reserved,t.currency)}</div><div className="currency-lines"><span>Available <b>{money(t.available,t.currency)}</b></span><span>Reserved <b>{money(t.reserved,t.currency)}</b></span></div></div>)}</div></>}</section>}
   </></Localized>;
@@ -429,11 +503,21 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
   const { t } = useI18n();
   const [exporting,setExporting]=useState(false);
   const [archiving,setArchiving]=useState(false);
+  const idempotencyKeyForPayload=useMemo(()=>createPayloadIdempotencyKeyResolver(),[]);
   const approved=user.status==='ACTIVE',admin=approved&&['SUPER_ADMIN','ADMIN'].includes(role),agent=approved&&role==='AGENT';
   const canAction=permission=>role==='SUPER_ADMIN'||(Array.isArray(user?.permissions)&&user.permissions.includes(permission));
   const rows=data.transfers||[];
+  const statusCounts=data.transferStats?.byStatus||{};
+  const priorityStatuses=admin
+    ?['PENDING_APPROVAL','PROCESSING','ON_HOLD']
+    :agent
+      ?['ASSIGNED','PROCESSING','ON_HOLD']
+      :['PENDING_APPROVAL','APPROVED','ASSIGNED','PROCESSING','ON_HOLD'];
+  const priorityRows=rows.filter(row=>priorityStatuses.includes(row.status)).slice(0,3);
+  const remainingRows=rows;
+  const viewMetrics=transferMetricItems(statusCounts,role);
   const action=(kind,row)=>{setSelected(row);setModal(kind)};
-  const defaultView=['SUPER_ADMIN','ADMIN'].includes(role)?'AWAITING_APPROVAL':'CONFIRMED';
+  const defaultView=defaultTransferView();
   const updateFilter=(key,value)=>setFilters(previous=>({...previous,[key]:value,...(key==='status'?{view:''}:{}),...(['fromDate','toDate'].includes(key)?{period:'custom'}:{})}));
   const updateView=view=>setFilters(previous=>({...previous,status:'',view}));
   const updatePeriod=period=>{
@@ -442,9 +526,9 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
   };
   const clearFilters=()=>{
     setSearch('');
-    setFilters({status:'',view:defaultView,period:'allTime',fromDate:'',toDate:'',sort:'newest'});
+    setFilters({status:'',view:defaultView,period:'allTime',fromDate:'',toDate:'',sort:'priority'});
   };
-  const filtersChanged=Boolean(search.trim())||Boolean(filters.status)||filters.view!==defaultView||filters.period!=='allTime'||filters.fromDate||filters.toDate||filters.sort!=='newest';
+  const filtersChanged=Boolean(search.trim())||Boolean(filters.status)||filters.view!==defaultView||filters.period!=='allTime'||filters.fromDate||filters.toDate||filters.sort!=='priority';
   const downloadRecords=async()=>{
     setExporting(true);
     try {
@@ -478,24 +562,61 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
     resetPages:['transfers'],
     successMessage:important?'Transfer marked important.':'Transfer removed from important records.'
   });
+  const confirmPayout=transfer=>{
+    const body=payoutRequestBody({},transfer);
+    return run(()=>post(`/payments/transfers/${transfer._id}/payout`,body,idempotencyKeyForPayload(body)),{
+      successMessage:'Payout confirmed and recorded.'
+    });
+  };
   const receiptAvailable=transfer=>['APPROVED','ASSIGNED','PROCESSING','ON_HOLD','PAID'].includes(transfer.status)||(transfer.status==='CANCELLED'&&Boolean(transfer.approvedAt));
-  return <Localized><section className="panel">
+  const priorityAction=transfer=>{
+    if(admin&&transfer.status==='PENDING_APPROVAL') {
+      return <>
+        {canAction('TRANSFERS_ASSIGN')&&<Button size="small" icon={Users} onClick={()=>action('assign',transfer)}>Assign agent</Button>}
+        {canAction('TRANSFERS_APPROVE')&&transfer.assignedAgent&&<Button size="small" variant="secondary" icon={Check} onClick={()=>run(()=>post(`/transfers/${transfer._id}/approve`))}>Approve</Button>}
+      </>;
+    }
+    if(agent&&String(transfer.assignedAgent?._id||transfer.assignedAgent||'')===String(user?.id)&&transfer.status==='ASSIGNED') {
+      return <Button size="small" icon={Check} onClick={()=>run(()=>post(`/transfers/${transfer._id}/accept`))}>Accept transfer</Button>;
+    }
+    if(agent&&String(transfer.assignedAgent?._id||transfer.assignedAgent||'')===String(user?.id)&&transfer.status==='PROCESSING') {
+      return <Button size="small" icon={Check} disabled={busy} onClick={()=>confirmPayout(transfer)}>Confirm payout</Button>;
+    }
+    return null;
+  };
+  return <Localized><section className="panel transfer-workspace">
     {archiveMode&&<><div className="panel-head archive-panel-head"><div><h3>{archiveView==='important'?'Important records':'Archived transfers'}</h3><p>{archiveView==='important'?'Transfers you marked important, including active items.':'Completed, rejected and cancelled transfers you archived.'}</p></div></div><div className="archive-tabs" role="group" aria-label="Archive view"><button type="button" aria-pressed={archiveView==='archived'} className={archiveView==='archived'?'active':''} onClick={()=>{setArchiveView('archived');onPageChange(1);}}><ArchiveIcon size={16}/>Archived</button><button type="button" aria-pressed={archiveView==='important'} className={archiveView==='important'?'active':''} onClick={()=>{setArchiveView('important');onPageChange(1);}}><Star size={16}/>Important</button></div></>}
-    <div className="toolbar">
+    {!archiveMode&&<div className="transfer-overview-grid" aria-label="Transfer views">
+      {viewMetrics.map(metric=><button type="button" className={`transfer-overview-card ${metric.tone}`} key={metric.label} aria-pressed={filters.view===metric.view} onClick={()=>updateView(metric.view)}><span>{metric.label}</span><b>{metric.value}</b></button>)}
+    </div>}
+    <div className="toolbar transfer-toolbar">
       <div className="search-box"><Search size={17}/><input aria-label="Search transfers" placeholder={archiveMode?'Search archived or important transfers…':receiptsOnly?'Filter visible receipts…':'Search by reference, sender, recipient or phone…'} value={search} onChange={event=>setSearch(event.target.value)}/></div>
       <div className="toolbar-right"><span className="result-count" aria-live="polite">{pagination?.total??rows.length} records</span>{!archiveMode&&<><Button variant="secondary" size="small" icon={Download} disabled={exporting} onClick={downloadRecords}>{exporting?'Preparing file…':'Download matching records (CSV)'}</Button><Button variant="secondary" size="small" icon={FileText} disabled={archiving} onClick={downloadReceiptBundle}>{archiving?'Preparing file…':'Download matching receipts (ZIP)'}</Button></>}</div>
     </div>
-    {!archiveMode&&<div className="transfer-filters">
+    {!archiveMode&&<details className="advanced-transfer-filters">
+      <summary>More filters <span>Period, exact status, date range and sorting</span></summary>
+      <div className="transfer-filters">
       <label><span>Download period</span><select value={filters.period||'allTime'} onChange={event=>updatePeriod(event.target.value)}>{datePeriodOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
       <label><span>Exact status</span><select value={filters.status||''} onChange={event=>updateFilter('status',event.target.value)}><option value="">All exact statuses</option>{Object.entries(transferStatusLabels).map(([status,label])=><option key={status} value={status}>{label}</option>)}</select></label>
       <label><span>From</span><input type="date" value={filters.fromDate} onChange={event=>updateFilter('fromDate',event.target.value)}/></label>
       <label><span>To</span><input type="date" value={filters.toDate} onChange={event=>updateFilter('toDate',event.target.value)}/></label>
-      <label><span>Sort by</span><select value={filters.sort} onChange={event=>updateFilter('sort',event.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="reference">Reference A–Z</option><option value="sentAmount">Highest sent amount</option><option value="payoutAmount">Highest payout amount</option><option value="status">Status</option></select></label>
+      <label><span>Sort by</span><select value={filters.sort} onChange={event=>updateFilter('sort',event.target.value)}><option value="priority">Priority first</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="reference">Reference A–Z</option><option value="sentAmount">Highest sent amount</option><option value="payoutAmount">Highest payout amount</option><option value="status">Status</option></select></label>
       <div className="filter-actions">{filtersChanged&&<Button variant="secondary" size="small" onClick={clearFilters}>Clear filters</Button>}</div>
+      </div>
+    </details>}
+    {!archiveMode&&priorityRows.length>0&&<div className="priority-transfer-section">
+      <div className="section-title-row"><div><h3>Priority queue</h3><p>Newest transfers that need attention or are actively progressing.</p></div><span>{priorityRows.length} highlighted</span></div>
+      <div className="priority-transfer-grid">{priorityRows.map(transfer=><article className="priority-transfer-card" key={transfer._id}>
+        <div className="priority-card-top"><div><button type="button" className="ref-link" aria-label={`View details for ${transfer.reference}`} onClick={()=>action('transfer-details',transfer)}><b>{transfer.reference}</b></button><small>{date(transfer.createdAt)}</small></div><Badge value={transfer.status}/></div>
+        <div className="priority-card-route"><span>From {transfer.senderName||'—'}</span><ArrowLeftRight size={15}/><span>To {transfer.recipientName||'—'}</span></div>
+        <div className="priority-card-amount"><span>Payout</span><b>{money(transfer.payoutAmountMinor,transfer.payoutCurrency)}</b></div>
+        <div className="priority-card-actions">{priorityAction(transfer)||<span className="priority-card-note">Awaiting the next workflow step</span>}</div>
+      </article>)}</div>
     </div>}
-    {!archiveMode&&<div className="transfer-view-tabs" role="group" aria-label="Transfer view">{transferViewOptions.map(([value,label])=><button type="button" key={value} aria-pressed={filters.view===value} className={filters.view===value?'active':''} onClick={()=>updateView(value)}>{label}</button>)}</div>}
-    <Table tableClassName="transfer-table" columns={['REFERENCE','CREATED BY / ASSIGNED TO','TRANSFER AMOUNT','PAYOUT AMOUNT','STATUS','DATE','ACTIONS']} rows={rows} empty={{title:'No matching transfers',text:'Try changing the filters or date range.'}} pagination={pagination} onPageChange={onPageChange} renderRow={transfer=><tr key={transfer._id}>
-      <td data-label="Reference"><b className="ref">{transfer.reference}</b><small className="block">{shortId(transfer._id)}</small></td>
+    <div className="all-transfer-section">
+      <div className="section-title-row"><div><h3>{archiveMode?'Archived records':'All records'}</h3><p>{archiveMode?'Personal archive entries.':'Newest records appear first. Use filters to narrow the list.'}</p></div><span>{pagination?.total??remainingRows.length} records</span></div>
+      <Table tableClassName="transfer-table" columns={['REFERENCE','CREATED BY / ASSIGNED TO','TRANSFER AMOUNT','PAYOUT AMOUNT','STATUS','DATE','ACTIONS']} rows={remainingRows} empty={{title:'No matching transfers',text:'Try changing the filters or date range.'}} pagination={pagination} onPageChange={onPageChange} renderRow={transfer=><tr key={transfer._id}>
+      <td data-label="Reference"><button type="button" className="ref-link" aria-label={`View details for ${transfer.reference}`} onClick={()=>action('transfer-details',transfer)}><b className="ref">{transfer.reference}</b></button><small className="block">{shortId(transfer._id)}</small></td>
       <td data-label="Created by / assigned to">
         <div className="primary-cell">Created by {transfer.createdBy?.name||transfer.senderName||'—'}</div>
         <small>{transfer.createdBy?.role?roleLabel(transfer.createdBy.role):'Sender'} · <span>Sender</span>: {transfer.senderName||'—'}</small>
@@ -510,7 +631,7 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
         {admin&&canAction('TRANSFERS_APPROVE')&&transfer.status==='PENDING_APPROVAL'&&String(transfer.createdBy?._id||transfer.createdBy||'')!==String(user?.id||'')&&<>{transfer.assignedAgent&&<button className="mini-action success" title="Approve for the assigned agent" onClick={()=>run(()=>post(`/transfers/${transfer._id}/approve`))}><Check size={15}/></button>}<button className="mini-action danger" title="Reject with reason" onClick={()=>action('reject-transfer',transfer)}><Ban size={15}/></button></>}
         {admin&&canAction('TRANSFERS_ASSIGN')&&['PENDING_APPROVAL','APPROVED','ASSIGNED'].includes(transfer.status)&&<button className="mini-action" title={transfer.assignedAgent?'Assign or reassign agent':'Assign agent before approval'} onClick={()=>action('assign',transfer)}><Users size={15}/></button>}
         {agent&&String(transfer.assignedAgent?._id||transfer.assignedAgent||'')===String(user?.id)&&transfer.status==='ASSIGNED'&&<button className="mini-action" title="Accept transfer" onClick={()=>run(()=>post(`/transfers/${transfer._id}/accept`))}><Check size={15}/></button>}
-        {agent&&String(transfer.assignedAgent?._id||transfer.assignedAgent||'')===String(user?.id)&&transfer.status==='PROCESSING'&&<button className="mini-action success" title="Record payout" onClick={()=>action('payout',transfer)}><ArrowUpRight size={15}/></button>}
+        {agent&&String(transfer.assignedAgent?._id||transfer.assignedAgent||'')===String(user?.id)&&transfer.status==='PROCESSING'&&<button className="mini-action success" title="Confirm payout" aria-label={`Confirm payout for ${transfer.reference}`} disabled={busy} onClick={()=>confirmPayout(transfer)}><Check size={15}/></button>}
         {receiptAvailable(transfer)&&<button className="mini-action" title="Download receipt" aria-label={`${t('Download receipt')} ${transfer.reference}`} onClick={()=>download(`/transfers/${transfer._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button>}
         {!receiptsOnly&&<button className={`mini-action ${transfer.archiveState?.importantAt?'important-action':''}`} title={transfer.archiveState?.importantAt?'Remove from important records':'Mark important'} aria-label={`${transfer.archiveState?.importantAt?'Remove from important records':'Mark important'} ${transfer.reference}`} aria-pressed={Boolean(transfer.archiveState?.importantAt)} disabled={busy} onClick={()=>updateImportance(transfer,!transfer.archiveState?.importantAt)}><Star size={15} fill={transfer.archiveState?.importantAt?'currentColor':'none'}/></button>}
         {!receiptsOnly&&archiveMode&&transfer.archiveState?.archivedAt
@@ -519,7 +640,33 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
         {admin&&canAction('TRANSFERS_CANCEL')&&['PENDING_APPROVAL','APPROVED','ASSIGNED','PROCESSING','ON_HOLD'].includes(transfer.status)&&<button className="mini-action" title="More actions" onClick={()=>action('transfer-more',transfer)}><MoreHorizontal size={15}/></button>}
       </div></td>
     </tr>}/>
+    </div>
   </section></Localized>;
+}
+function TransferDetailsModal({transfer,onClose}) {
+  const details=[
+    ['Status',<Badge key="status" value={transfer?.status}/>],
+    ['Reference',transfer?.reference||'—'],
+    ['Created',date(transfer?.createdAt)],
+    ['Approved at',date(transfer?.approvedAt)],
+    ['Assigned at',date(transfer?.assignedAt)],
+    ['Accepted at',date(transfer?.acceptedAt)],
+    ['Paid at',date(transfer?.paidAt)],
+    ['Sender',transfer?.senderName||'—'],
+    ['Sender phone',transfer?.senderPhone||'—'],
+    ['Recipient',transfer?.recipientName||'—'],
+    ['Recipient phone',transfer?.recipientPhone||'—'],
+    ['Assigned agent',transfer?.assignedAgent?.name||'Not assigned'],
+    ['Sender-side agent',transfer?.sourceAgent?.name||'Not assigned'],
+    ['Transfer amount',money(transfer?.sourceAmountMinor,transfer?.sourceCurrency)],
+    ['Payout amount',money(transfer?.payoutAmountMinor,transfer?.payoutCurrency)],
+    ['Exchange rate',transfer?.exchangeRate??'—'],
+    ['Payout note',transfer?.payoutNote||'—']
+  ];
+  return <Localized><Modal title="Transfer details" subtitle={transfer?.reference||'Record details'} onClose={onClose}>
+    <div className="transfer-details-grid">{details.map(([label,value])=><div key={label}><span>{label}</span><b>{value}</b></div>)}</div>
+    <div className="modal-actions"><Button variant="secondary" onClick={onClose}>Close</Button></div>
+  </Modal></Localized>;
 }
 function Wallets({data,isAgent=false,setModal,setSelected,canAdjust=false,isSuperAdmin=false,userId='',notify}) {
   const [period,setPeriod]=useState('sinceLastFunding');
@@ -934,11 +1081,7 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     password:'',
     passwordConfirm:'',
     reason:''
-  }:kind==='payout'?{
-    recipientName:selected?.recipientName||'',
-    recipientPhone:selected?.recipientPhone||'',
-    payoutNote:''
-  }:kind==='adjustment'&&isOwnAdminWallet?{direction:'CREDIT'}:{});const [error,setError]=useState('');const [confirmed,setConfirmed]=useState(false);const idempotencyKeyForPayload=useMemo(()=>createPayloadIdempotencyKeyResolver(),[]);const modalRun=(fn,options)=>run(fn,{...options,throwOnError:true});const change=(k,v)=>setForm(p=>({...p,[k]:v}));
+  }:kind==='adjustment'&&isOwnAdminWallet?{direction:'CREDIT'}:{});const [error,setError]=useState('');const idempotencyKeyForPayload=useMemo(()=>createPayloadIdempotencyKeyResolver(),[]);const modalRun=(fn,options)=>run(fn,{...options,throwOnError:true});const change=(k,v)=>setForm(p=>({...p,[k]:v}));
   const agents=activeAgentOptions([...(data.users||[]),...(data.transferAgents||[])],data.summary||[]);
   const submit=async e=>{e.preventDefault();if(busy)return;setError('');try{
     if(kind==='transfer'){
@@ -949,7 +1092,6 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
       await modalRun(()=>post('/transfers',body,idempotencyKeyForPayload(body)));
     } else if(kind==='funding') {const body={agentId:form.agentId,currency:form.currency,amount:Number(form.amount),note:form.note||''};await modalRun(()=>post('/wallets/fundings',body,idempotencyKeyForPayload(body)));}
     else if(kind==='assign') await modalRun(()=>post(`/transfers/${selected._id}/assign`,{agentId:form.agentId}));
-    else if(kind==='payout') {if(!confirmed)throw new Error('Please confirm that you physically checked the recipient details against the assigned transfer.');const body=payoutRequestBody(form,selected);await modalRun(()=>post(`/payments/transfers/${selected._id}/payout`,body,idempotencyKeyForPayload(body)));}
     else if(kind==='user') {
       const cleanName=String(form.name||'').trim();
       const cleanEmail=String(form.email||'').trim().toLowerCase();
@@ -1014,8 +1156,8 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     else if(kind==='transfer-more') {const path=form.action==='hold'?'hold':form.action==='release'?'release-hold':'cancel';await modalRun(()=>post(`/transfers/${selected._id}/${path}`,{reason:form.reason}));}
     else if(kind==='reject-transfer') await modalRun(()=>post(`/transfers/${selected._id}/reject`,{reason:form.reason}));
   }catch(err){setError(err.requestId?`${err.message} Request ID: ${err.requestId}`:err.message);}};
-  const title=kind==='adjustment'&&isOwnAdminWallet?'Add funds to my administrator wallet':({transfer:'Create a transfer',funding:'Record agent funding',assign:'Assign recipient-side agent',payout:'Confirm recipient payout',user:'Add team member','edit-pending-user':'Edit pending member',rate:'Add exchange rate','rate-status':'Update exchange rate status','dispute-funding':'Dispute wallet funding','resolve-funding':'Resolve funding dispute','cancel-funding':'Cancel funding',adjustment:'Record wallet adjustment','user-status':'Update account status',permissions:'Administrator permissions','transfer-more':'Transfer actions','reject-transfer':'Reject transfer'})[kind]||'Update';
-  const subtitle=kind==='adjustment'&&isOwnAdminWallet?'Credit your available balance. This is recorded as an audited wallet adjustment and requires a reason.':({funding:'Record funds already placed with an agent. The agent must confirm receipt before the wallet is credited.',assign:'Assignment reserves the payout amount. Pending transfers remain pending until administrator approval; approved transfers become assigned for agent confirmation.',payout:'Only record payout after physically checking the recipient details against the live transfer.',adjustment:'Adjustments are permanent financial records and require a clear reason.','edit-pending-user':'Update this pending member’s contact details. Changes are recorded in the audit trail.'})[kind]||'';
+  const title=kind==='adjustment'&&isOwnAdminWallet?'Add funds to my administrator wallet':({transfer:'Create a transfer',funding:'Record agent funding',assign:'Assign recipient-side agent',user:'Add team member','edit-pending-user':'Edit pending member',rate:'Add exchange rate','rate-status':'Update exchange rate status','dispute-funding':'Dispute wallet funding','resolve-funding':'Resolve funding dispute','cancel-funding':'Cancel funding',adjustment:'Record wallet adjustment','user-status':'Update account status',permissions:'Administrator permissions','transfer-more':'Transfer actions','reject-transfer':'Reject transfer'})[kind]||'Update';
+  const subtitle=kind==='adjustment'&&isOwnAdminWallet?'Credit your available balance. This is recorded as an audited wallet adjustment and requires a reason.':({funding:'Record funds already placed with an agent. The agent must confirm receipt before the wallet is credited.',assign:'Assignment reserves the payout amount. Pending transfers remain pending until administrator approval; approved transfers become assigned for agent confirmation.',adjustment:'Adjustments are permanent financial records and require a clear reason.','edit-pending-user':'Update this pending member’s contact details. Changes are recorded in the audit trail.'})[kind]||'';
   const field=(label,key,props={})=>{const {defaultValue,...inputProps}=props;return <Field label={label}><input value={form[key]??defaultValue??''} onChange={e=>change(key,e.target.value)} {...inputProps}/></Field>;};
   const select=(label,key,options,{required=false}={})=><Field label={label}><select required={required} value={form[key]??''} onChange={e=>change(key,e.target.value)}><option value="">Select {label.toLowerCase()}</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></Field>;
   const reasonField=field('Reason','reason',{required:true,minLength:5,maxLength:500,placeholder:'Explain why this action is necessary…'});
@@ -1024,7 +1166,6 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     {kind==='transfer'&&<><div className="form-section-title">SENDER DETAILS</div>{user.role!=='CUSTOMER'&&<div className="form-grid">{field('Sender name','senderName',{required:true,placeholder:'Full name'})}{field('Sender phone','senderPhone',{placeholder:'+220 …'})}</div>}<div className="form-section-title">RECIPIENT DETAILS</div><div className="form-grid">{field('Recipient full name','recipientName',{required:true,placeholder:'Full legal name'})}{field('Recipient phone','recipientPhone',{required:true,placeholder:'+220 …'})}</div><div className="form-section-title">TRANSFER AMOUNT</div><div className="form-grid">{select('Source currency','sourceCurrency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})),{required:true})}{field('Amount sent','sourceAmount',{type:'number',step:'0.01',min:'0.01',required:true,placeholder:'0.00'})}{select('Payout currency','payoutCurrency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})),{required:true})}</div>{isAdmin&&<>{select('Payout agent','recipientAgentId',agents.map(a=>({value:a._id,label:a.name+' · '+a.email})),{required:true})}{agents.length===0&&<div className="warning-note"><AlertTriangle size={16}/> No active payout agents are available. Create or activate an agent before submitting this transfer.</div>}</>}{isAdmin&&(user.role==='SUPER_ADMIN'||user.permissions?.includes('TRANSFERS_OVERRIDE_PRICING'))&&<details className="advanced-fields"><summary>Pricing override <small>Optional · permission required</small></summary><div className="form-grid">{field('Override exchange rate','exchangeRate',{type:'number',step:'0.00000001',min:'0.000001',placeholder:'Leave blank to use configured rate'})}{field('Override payout amount','payoutAmount',{type:'number',step:'0.01',min:'0.01',placeholder:'Required with rate override'})}</div>{field('Override reason','pricingOverrideReason',{minLength:5,maxLength:500,placeholder:'Explain the pricing override'})}</details>}<div className="info-note"><ShieldCheck size={16}/> The selected agent’s available wallet balance is reserved when you submit. They will receive the transfer and confirm it before payout.</div></>}
     {kind==='funding'&&<><div className="form-grid">{select('Agent','agentId',agents.map(a=>({value:a._id,label:a.name+' · '+a.email})))}{select('Currency','currency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{field('Funding amount','amount',{type:'number',step:'0.01',min:'0.01',required:true,placeholder:'0.00'})}</div>{field('Note (optional)','note',{maxLength:500,placeholder:'Reference or internal note'})}<div className="warning-note"><AlertTriangle size={16}/> This creates a pending record only. The agent must confirm or dispute it before any wallet credit occurs.</div></>}
     {kind==='assign'&&<>{select('Active recipient agent','agentId',agents.map(a=>({value:a._id,label:a.name+' · '+a.email})),{required:true})}<div className="info-note"><Wallet size={16}/> {selected?.payoutCurrency} {money(selected?.payoutAmountMinor,selected?.payoutCurrency)} must be available and will be reserved. {selected?.status==='PENDING_APPROVAL'?'The transfer remains pending until administrator approval; then the assigned agent confirms it.':'The assigned agent confirms it before payout.'}</div></>}
-    {kind==='payout'&&<><div className="payout-summary"><span>TRANSFER REFERENCE</span><b>{selected?.reference}</b><span>AMOUNT TO PAY</span><strong>{money(selected?.payoutAmountMinor,selected?.payoutCurrency)}</strong></div>{field('Recipient name on assigned transfer','recipientName',{required:true,defaultValue:selected?.recipientName,placeholder:selected?.recipientName})}{field('Recipient phone on assigned transfer','recipientPhone',{required:true,defaultValue:selected?.recipientPhone,placeholder:selected?.recipientPhone})}{field('Payout note (optional)','payoutNote',{maxLength:500,placeholder:'Optional note'})}<label className="check-row"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>I physically checked the recipient's name and phone against the live transfer. The details match exactly.</span></label><div className="warning-note"><AlertTriangle size={16}/> A receipt is a reference record, not authorization to pay. Only proceed after verifying the live transfer in JT Transfer.</div></>}
     {kind==='user'&&<><div className="form-grid">{field('Full name','name',{required:true,minLength:1,maxLength:100,placeholder:'Team member name'})}{field('Email address','email',{type:'email',maxLength:254,required:true,placeholder:'name@example.com'})}{field('Phone number','phone',{type:'tel',maxLength:30,pattern:'[+0-9() .-]*',placeholder:'+220 …'})}{select('Account role','role',[{value:'AGENT',label:'Agent'},{value:'CUSTOMER',label:'Customer'},...(user.role==='SUPER_ADMIN'?[{value:'ADMIN',label:'Administrator'}]:[])],{required:true})}{field('Initial password','password',{type:'password',autoComplete:'new-password',minLength:12,maxLength:72,required:true,placeholder:'At least 12 characters'})}{field('Confirm initial password','passwordConfirm',{type:'password',autoComplete:'new-password',minLength:12,maxLength:72,required:true,placeholder:'Re-enter initial password'})}</div><p className="field-note">The member signs in with this email and initial password, then changes the password to activate the account. Use at least 12 characters including a letter; maximum 72 UTF-8 bytes. An administrator can update the initial password until activation. Share it securely.</p>{user.role==='SUPER_ADMIN'&&form.role==='ADMIN'&&<div className="permission-box"><b>Administrator permissions</b><div className="permission-grid">{permissions.map(p=><label key={p}><input type="checkbox" checked={(form.permissions||[]).includes(p)} onChange={e=>change('permissions',e.target.checked?[...(form.permissions||[]),p]:(form.permissions||[]).filter(x=>x!==p))}/>{p.replaceAll('_',' ')}</label>)}</div></div>}</>}
     {kind==='edit-pending-user'&&<><div className="form-grid">{field('Full name','name',{type:'text',required:true,maxLength:100,defaultValue:selected?.name})}{field('Email address','email',{type:'email',required:true,maxLength:254,defaultValue:selected?.email})}{field('Phone number','phone',{type:'tel',maxLength:30,pattern:'[+0-9() .-]*',defaultValue:selected?.phone||''})}{field('Reset initial password','password',{type:'password',autoComplete:'new-password',minLength:12,maxLength:72,placeholder:'Leave blank to keep it unchanged'})}{field('Confirm new initial password','passwordConfirm',{type:'password',autoComplete:'new-password',minLength:12,maxLength:72,placeholder:'Leave blank to keep it unchanged'})}</div>{field('Reason for change','reason',{required:true,minLength:5,maxLength:500,placeholder:'Explain why these details need updating…'})}<div className="info-note"><ShieldCheck size={16}/> The member uses this account to activate it by signing in and changing the initial password. Administrators cannot approve pending accounts here.</div></>}
     {kind==='rate-status'&&<>{select('Rate status','status',[{value:'ACTIVE',label:'Active'},{value:'INACTIVE',label:'Inactive'}])}{reasonField}</>}
@@ -1037,6 +1178,6 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     {kind==='reject-transfer'&&<>{reasonField}<div className="warning-note"><AlertTriangle size={16}/> Rejection is recorded with your reason and cannot be silently reversed.</div></>}
     {kind==='transfer-more'&&<>{select('Action','action',[...(selected?.status==='ON_HOLD'?[{value:'release',label:'Release hold'}]:[{value:'hold',label:'Place on hold'}]),...(selected?.status!=='PROCESSING'&&!(selected?.status==='ON_HOLD'&&(selected?.statusBeforeHold==='PROCESSING'||(!selected?.statusBeforeHold&&selected?.assignedAgent)))?[{value:'cancel',label:'Cancel transfer'}]:[])],{required:true})}{reasonField}<div className="warning-note"><AlertTriangle size={16}/> Transfers already being processed cannot be cancelled, including while on hold. Any eligible reservation will be released when cancelled.</div></>}
     {error&&<div className="error-box"><AlertTriangle size={16}/>{error}</div>}
-    <div className="modal-actions"><Button variant="secondary" onClick={close}>Cancel</Button><Button type="submit" disabled={busy}>{busy?'Saving…':kind==='adjustment'&&form.direction==='CREDIT'?'Add funds':kind==='adjustment'&&form.direction==='DEBIT'?'Reduce funds':kind==='payout'?'Confirm payout':kind==='transfer'?'Submit transfer':kind==='funding'?'Create pending funding':kind==='user'?'Create member':kind==='edit-pending-user'?'Save member details':'Save changes'}</Button></div>
+    <div className="modal-actions"><Button variant="secondary" onClick={close}>Cancel</Button><Button type="submit" disabled={busy}>{busy?'Saving…':kind==='adjustment'&&form.direction==='CREDIT'?'Add funds':kind==='adjustment'&&form.direction==='DEBIT'?'Reduce funds':kind==='transfer'?'Submit transfer':kind==='funding'?'Create pending funding':kind==='user'?'Create member':kind==='edit-pending-user'?'Save member details':'Save changes'}</Button></div>
   </form></Modal></Localized>;
 }
