@@ -109,16 +109,19 @@ describe('frontend session storage', () => {
     let resolveStaleRequest;
     const fetchMock=vi.fn()
       .mockImplementationOnce(()=>new Promise(resolve=>{resolveStaleRequest=resolve;}))
-      .mockResolvedValueOnce(new Response(JSON.stringify({success:true,data:[{_id:'fresh'}]}),{status:200,headers:{'content-type':'application/json'}}));
+      .mockResolvedValueOnce(new Response(JSON.stringify({success:true,data:[{_id:'fresh'}]}),{status:200,headers:{'content-type':'application/json'}}))
+      .mockResolvedValueOnce(new Response(JSON.stringify({success:true,data:[{_id:'latest'}]}),{status:200,headers:{'content-type':'application/json'}}));
     vi.stubGlobal('fetch',fetchMock);
 
     const staleRequest=get('/transfers/fresh-check');
     const freshRequest=get('/transfers/fresh-check',{fresh:true});
+    const laterRequest=get('/transfers/fresh-check');
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[1][1].cache).toBe('no-store');
     resolveStaleRequest(new Response(JSON.stringify({success:true,data:[{_id:'stale'}]}),{status:200,headers:{'content-type':'application/json'}}));
     await expect(freshRequest).resolves.toMatchObject({data:[{_id:'fresh'}]});
+    await expect(laterRequest).resolves.toMatchObject({data:[{_id:'latest'}]});
     await expect(staleRequest).resolves.toMatchObject({data:[{_id:'stale'}]});
   });
 
