@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   connectRealtime,
-  createFallbackPoller,
   createRealtimeActivityHandler,
   normalizeRealtimeActivity
 } from './realtimeOptional';
@@ -32,30 +31,10 @@ describe('realtime optional adapter', () => {
     expect(refresh).toHaveBeenCalledWith(['transfers']);
   });
 
-  it('polls allowed keys, stops while hidden, and stops on logout', async () => {
-    vi.useFakeTimers();
-    const documentRef = { hidden: false };
-    const refresh = vi.fn().mockResolvedValue(true);
-    const poller = createFallbackPoller({ refresh, documentRef, timerRef: globalThis });
-    poller.start();
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(refresh).toHaveBeenCalledWith({ keys: ['notifications', 'transfers', 'transferStats', 'payments', 'receipts'] });
-
-    refresh.mockClear();
-    documentRef.hidden = true;
-    poller.visibilityChanged();
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(refresh).not.toHaveBeenCalled();
-
-    documentRef.hidden = false;
-    poller.visibilityChanged();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(refresh).toHaveBeenCalledTimes(1);
-
-    refresh.mockClear();
-    poller.stop();
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(refresh).not.toHaveBeenCalled();
-    vi.useRealTimers();
+  it('allows realtime updates for financial records and balances', () => {
+    expect(normalizeRealtimeActivity({
+      event: 'funding-confirmed',
+      keys: ['fundings', 'pendingFundingCount', 'wallets', 'summary', 'ledger', 'audit']
+    }).keys).toEqual(['fundings', 'pendingFundingCount', 'wallets', 'summary', 'ledger', 'audit']);
   });
 });

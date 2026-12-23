@@ -1,9 +1,4 @@
-import {
-  filterRealtimeKeys,
-  REALTIME_ALLOWED_KEYS,
-  REALTIME_POLL_INTERVAL_MS,
-  REALTIME_MAX_BACKOFF_MS
-} from './realtimeConfig';
+import { filterRealtimeKeys } from './realtimeConfig';
 
 const realtimeModuleLoaders = import.meta.glob('./realtime.js');
 let adapterPromise = null;
@@ -16,7 +11,9 @@ export async function connectRealtime(token) {
     adapterPromise ||= loadAdapter();
     const adapter = await adapterPromise;
     return adapter.connectRealtime(token);
-  } catch {
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.warn(`Realtime adapter could not be loaded: ${detail}`);
     return null;
   }
 }
@@ -59,51 +56,4 @@ export function createRealtimeActivityHandler(onKeys) {
     lastAt = now;
     onKeys(activity.keys);
   };
-}
-
-export function createFallbackPoller({ refresh, documentRef = document, timerRef = window }) {
-  let timer = null;
-  let stopped = true;
-  let connected = false;
-  let failures = 0;
-
-  const clearTimer = () => {
-    if (timer !== null) {
-      timerRef.clearTimeout(timer);
-      timer = null;
-    }
-  };
-  const schedule = () => {
-    clearTimer();
-    if (stopped || connected || documentRef.hidden) return;
-    const delay = failures === 0
-      ? REALTIME_POLL_INTERVAL_MS
-      : Math.min(REALTIME_POLL_INTERVAL_MS * (2 ** failures), REALTIME_MAX_BACKOFF_MS);
-    timer = timerRef.setTimeout(poll, delay);
-  };
-  const poll = async () => {
-    timer = null;
-    if (stopped || connected || documentRef.hidden) return;
-    const ok = await refresh({ keys: REALTIME_ALLOWED_KEYS });
-    failures = ok ? 0 : failures + 1;
-    schedule();
-  };
-  const setConnected = value => {
-    connected = Boolean(value);
-    if (connected) clearTimer();
-    else schedule();
-  };
-  const start = () => {
-    stopped = false;
-    schedule();
-  };
-  const stop = () => {
-    stopped = true;
-    clearTimer();
-  };
-  const visibilityChanged = () => {
-    if (documentRef.hidden) clearTimer();
-    else if (!stopped && !connected) poll();
-  };
-  return { start, stop, setConnected, visibilityChanged };
 }

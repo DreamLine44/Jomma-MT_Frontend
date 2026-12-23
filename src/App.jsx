@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Children, cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Activity, Archive as ArchiveIcon, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Bell, Check,
   ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Coins, Download, FileText, HandCoins,
@@ -13,11 +13,11 @@ import { activeAgentOptions } from './lib/agentOptions';
 import { dateRangeForPreset } from './lib/dateRanges';
 import { payoutRequestBody } from './lib/payout';
 import { createTransferFilters, defaultTransferView } from './lib/transferView';
+import { REALTIME_ALLOWED_KEYS } from './lib/realtimeConfig';
 import {
   connectRealtime,
   disconnectRealtime,
-  createRealtimeActivityHandler,
-  createFallbackPoller
+  createRealtimeActivityHandler
 } from './lib/realtimeOptional';
 import { transferMetricItems } from './lib/transferMetrics';
 
@@ -26,16 +26,17 @@ const date = value => value ? new Date(value).toLocaleDateString(getLocale(),{da
 const shortId = value => value ? String(value).slice(-7).toUpperCase() : '—';
 const refreshKeysForPage = page => ({
   Overview:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','users','pendingUsers','activeAgents','ledger'],
-  Transfers:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','ledger'],
-  Archive:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','ledger'],
+  Transfers:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','ledger','audit'],
+  Archive:['notifications','transfers','transferStats','payments','summary','fundings','pendingFundingCount','wallets','ledger','audit'],
   'My Receipts':['notifications','receipts','transferStats'],
-  Wallets:['notifications','wallets','summary','fundings','ledger'],
-  'My Wallet':['notifications','wallets','fundings','ledger'],
-  Funding:['notifications','fundings','pendingFundingCount','wallets','summary','ledger'],
-  Payments:['notifications','payments','transfers','transferStats'],
-  Payouts:['notifications','payments','transfers','transferStats'],
-  'Team & Access':['notifications','users','pendingUsers','activeAgents'],
-  'Exchange Rates':['notifications','rates'],
+  Wallets:['notifications','wallets','summary','fundings','ledger','audit'],
+  'My Wallet':['notifications','wallets','fundings','ledger','audit'],
+  Funding:['notifications','fundings','pendingFundingCount','wallets','summary','ledger','audit'],
+  Payments:['notifications','payments','transfers','transferStats','wallets','summary','ledger','audit'],
+  Payouts:['notifications','payments','transfers','transferStats','wallets','summary','ledger','audit'],
+  'Team & Access':['notifications','users','pendingUsers','activeAgents','audit'],
+  'Exchange Rates':['notifications','rates','audit'],
+  'Business Profile':['notifications','audit'],
   History:['notifications','audit'],
   Notifications:['notifications']
 }[page]||[]);
@@ -118,7 +119,19 @@ function Table({ columns, rows, renderRow, empty, pagination, onPageChange, tabl
   const limit=Number(pagination?.limit)||rows.length||25;
   const page=Number(pagination?.page)||1;
   const pages=Math.max(1,Math.ceil(total/limit));
-  return <Localized><><div className={`table-wrap ${tableClassName}`}><table><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{rows.length ? rows.map(renderRow) : <tr><td colSpan={columns.length}><Empty {...empty}/></td></tr>}</tbody></table></div>{onPageChange&&total>limit&&<div className="pagination-bar" aria-live="polite"><span>Showing {(page-1)*limit+1}–{Math.min(page*limit,total)} of {total}</span><div><Button variant="secondary" size="small" disabled={page<=1} onClick={()=>onPageChange(page-1)}>Previous</Button><span>Page {page} of {pages}</span><Button variant="secondary" size="small" disabled={page>=pages} onClick={()=>onPageChange(page+1)}>Next</Button></div></div>}</></Localized>;
+  const responsiveRow=(row,index)=>{
+    const element=renderRow(row,index);
+    if(!isValidElement(element)||element.type!=='tr')return element;
+    const cells=Children.map(element.props.children,(cell,cellIndex)=>{
+      if(!isValidElement(cell)||cell.type!=='td'||cell.props['data-label'])return cell;
+      const label=columns[cellIndex];
+      if(label===undefined)return cell;
+      const dataLabel=String(label).toLowerCase().replace(/\b\w/g,character=>character.toUpperCase());
+      return cloneElement(cell,{'data-label':dataLabel});
+    });
+    return cloneElement(element,undefined,cells);
+  };
+  return <Localized><><div className={`table-wrap ${tableClassName}`}><table><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{rows.length ? rows.map(responsiveRow) : <tr><td colSpan={columns.length}><Empty {...empty}/></td></tr>}</tbody></table></div>{onPageChange&&total>limit&&<div className="pagination-bar" aria-live="polite"><span>Showing {(page-1)*limit+1}–{Math.min(page*limit,total)} of {total}</span><div><Button variant="secondary" size="small" disabled={page<=1} onClick={()=>onPageChange(page-1)}>Previous</Button><span>Page {page} of {pages}</span><Button variant="secondary" size="small" disabled={page>=pages} onClick={()=>onPageChange(page+1)}>Next</Button></div></div>}</></Localized>;
 }
 
 function Login({ onLogin }) {
@@ -216,12 +229,15 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
   const profileMenuRef=useRef(null);
   const supportMenuRef=useRef(null);
   const [createdInvitation,setCreatedInvitation]=useState(null);
-  const [loading,setLoading]=useState(true); const [pendingKeys,setPendingKeys]=useState(new Set()); const [loadErrors,setLoadErrors]=useState([]); const [search,setSearch]=useState(''); const [filterQuery,setFilterQuery]=useState(''); const [modal,setModal]=useState(''); const [selected,setSelected]=useState(null); const [refreshKey,setRefreshKey]=useState(0); const [busy,setBusy]=useState(false); const requestSequence=useRef(0);
+  const [loading,setLoading]=useState(true); const [pendingKeys,setPendingKeys]=useState(new Set()); const [loadErrors,setLoadErrors]=useState([]); const [search,setSearch]=useState(''); const [filterQuery,setFilterQuery]=useState(''); const [modal,setModal]=useState(''); const [selected,setSelected]=useState(null); const [refreshKey,setRefreshKey]=useState(0); const [busy,setBusy]=useState(false); const requestSequence=useRef(new Map()); const fullRefreshSequence=useRef(0);
   const pageNumbersRef=useRef(pageNumbers); pageNumbersRef.current=pageNumbers;
   const filterQueryRef=useRef(filterQuery); filterQueryRef.current=filterQuery;
   const transferFiltersRef=useRef(transferFilters); transferFiltersRef.current=transferFilters;
   const previousQueryState=useRef({pageNumbers,filterQuery,transferFilters});
   const previousPageState=useRef({page,teamView,archiveView});
+  const loadingRef=useRef(loading);
+  loadingRef.current=loading;
+  const realtimeResyncPending=useRef(false);
   useEffect(()=>{
     const closeProfileMenu=event=>{
       if(event.type==='keydown'&&event.key==='Escape'){setProfileMenuOpen(false);return;}
@@ -242,7 +258,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       document.removeEventListener('keydown',closeSupportMenu);
     };
   },[]);
-  const refresh=useCallback(async({keys}={})=>{
+  const refresh=useCallback(async({keys,fresh=false}={})=>{
     if(!isApproved){setLoading(false);setPendingKeys(new Set());setLoadErrors([]);return true;}
     const jobs=[['notifications','/notifications',true]];
     if(isAdmin){
@@ -263,11 +279,18 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     if(isCustomer)jobs.push(['transfers',page==='Archive'?`/transfers/archive?view=${archiveView}`:'/transfers',true],['receipts','/transfers/my/receipts',true],['transferStats','/transfers/summary',false]);
     const selectedJobs=keys?jobs.filter(([key])=>keys.includes(key)):jobs;
     if(!selectedJobs.length)return true;
-    const requestId=++requestSequence.current;
+    const requestIds=new Map();
+    selectedJobs.forEach(([key])=>{
+      const requestId=(requestSequence.current.get(key)||0)+1;
+      requestSequence.current.set(key,requestId);
+      requestIds.set(key,requestId);
+    });
+    const isCurrentRequest=key=>requestSequence.current.get(key)===requestIds.get(key);
+    const fullRequestId=keys?null:++fullRefreshSequence.current;
     if(!keys)setLoading(true);
     if(keys)setLoadErrors(previous=>previous.filter(error=>!keys.includes(error.key)));
     else setLoadErrors([]);
-    setPendingKeys(new Set(selectedJobs.map(([key])=>key)));
+    setPendingKeys(previous=>new Set([...previous,...selectedJobs.map(([key])=>key)]));
     const errors=[];
     await Promise.all(selectedJobs.map(async([key,path,paged])=>{
       try{
@@ -283,29 +306,30 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
           addTransferQueryFilters(params,queryFilters,filterQueryRef.current);
         }
         const url=params.size?`${requestPath}?${params.toString()}`:requestPath;
-        const response=await get(url); const payload=response.data;
+        const response=await get(url,{fresh}); const payload=response.data;
         if(key==='transferStats'){
           if(!payload||!Number.isSafeInteger(payload.total)||!payload.byStatus||typeof payload.byStatus!=='object')throw new Error('The API returned an unexpected transfer summary.');
-          if(requestId===requestSequence.current)setData(previous=>({...previous,transferStats:payload}));
+          if(isCurrentRequest(key))setData(previous=>({...previous,transferStats:payload}));
           return;
         }
         if(key==='pendingFundingCount'){
           const count=response.pagination?.total;
           if(!Number.isSafeInteger(count)||count<0)throw new Error('The API returned an unexpected pending-funding count.');
-          if(requestId===requestSequence.current)setData(previous=>({...previous,pendingFundingCount:count}));
+          if(isCurrentRequest(key))setData(previous=>({...previous,pendingFundingCount:count}));
           return;
         }
         if(key==='notifications'){
           if(!Number.isSafeInteger(response.unreadCount)||response.unreadCount<0)throw new Error('The API returned an unexpected notification count.');
-          if(requestId===requestSequence.current)setData(previous=>({...previous,notificationUnreadCount:response.unreadCount}));
+          if(isCurrentRequest(key))setData(previous=>({...previous,notificationUnreadCount:response.unreadCount}));
         }
         const rows=Array.isArray(payload)?payload:Array.isArray(payload?.items)?payload.items:Array.isArray(payload?.wallets)?payload.wallets:null;
         if(!rows)throw new Error('The API returned an unexpected response shape.');
-        if(requestId===requestSequence.current){
+        if(isCurrentRequest(key)){
           setData(previous=>({...previous,[key]:rows}));
           setPagination(previous=>({...previous,[key]:response.pagination||{page:1,limit:Math.max(rows.length,25),total:rows.length}}));
         }
       }catch(error){
+        if(!isCurrentRequest(key))return;
         const loadError={
           key,
           path,
@@ -316,15 +340,18 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
         };
         errors.push(loadError);
       }finally{
-        if(requestId===requestSequence.current){
+        if(isCurrentRequest(key)){
           setPendingKeys(previous=>{const next=new Set(previous);next.delete(key);return next;});
         }
       }
     }));
-    if(requestId===requestSequence.current){
-      setLoadErrors(previous=>keys?[...previous.filter(error=>!keys.includes(error.key)),...errors]:errors);
-      if(!keys)setLoading(false);
-    }
+    setLoadErrors(previous=>{
+      const next=new Map(previous.map(error=>[error.key,error]));
+      selectedJobs.forEach(([key])=>{if(isCurrentRequest(key))next.delete(key);});
+      errors.forEach(error=>{if(isCurrentRequest(error.key))next.set(error.key,error);});
+      return [...next.values()];
+    });
+    if(!keys&&fullRequestId===fullRefreshSequence.current)setLoading(false);
     return errors.length===0;
   },[isAdmin,isAgent,isCustomer,isApproved,can,teamView,page,archiveView,historyResourceType,historyResourceId]);
   const refreshRef=useRef(refresh);
@@ -333,39 +360,44 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     if(!isApproved)return undefined;
     let active=true;
     let adapter=null;
-    let poller=null;
-    const handleActivity=createRealtimeActivityHandler(keys=>refreshRef.current({keys}));
-    const onConnect=()=>poller?.setConnected(true);
-    const onDisconnect=()=>poller?.setConnected(false);
-    const visibilityChanged=()=>poller?.visibilityChanged();
+    let connectionNoticeShown=false;
+    const handleActivity=createRealtimeActivityHandler(keys=>refreshRef.current({keys,fresh:true}));
+    const onConnect=()=>{
+      connectionNoticeShown=false;
+      if(loadingRef.current)realtimeResyncPending.current=true;
+      else refreshRef.current({keys:REALTIME_ALLOWED_KEYS,fresh:true});
+    };
+    const onConnectError=()=>{
+      if(connectionNoticeShown)return;
+      connectionNoticeShown=true;
+      notify('Live updates are temporarily unavailable. Use Refresh to check for new activity.');
+    };
     const start=async()=>{
       adapter=await connectRealtime(getAccessToken());
       if(!active)return;
-      poller=createFallbackPoller({refresh:refreshRef.current});
-      poller.start();
-      if(!adapter){onDisconnect();return;}
+      if(!adapter)return;
       adapter.on('activity',handleActivity);
       adapter.on('connect',onConnect);
-      adapter.on('disconnect',onDisconnect);
-      adapter.on('connect_error',onDisconnect);
+      adapter.on('connect_error',onConnectError);
       if(adapter.connected)onConnect();
-      else onDisconnect();
     };
-    document.addEventListener('visibilitychange',visibilityChanged);
     start();
     return()=>{
       active=false;
-      document.removeEventListener('visibilitychange',visibilityChanged);
-      poller?.stop();
       if(adapter){
         adapter.off('activity',handleActivity);
         adapter.off('connect',onConnect);
-        adapter.off('disconnect',onDisconnect);
-        adapter.off('connect_error',onDisconnect);
+        adapter.off('connect_error',onConnectError);
       }
       disconnectRealtime();
     };
-  },[isApproved]);
+  },[isApproved,notify]);
+  useEffect(()=>{
+    if(!loading&&realtimeResyncPending.current){
+      realtimeResyncPending.current=false;
+      refreshRef.current({keys:REALTIME_ALLOWED_KEYS,fresh:true});
+    }
+  },[loading]);
   useEffect(()=>{const timer=window.setTimeout(()=>setFilterQuery(search.trim()),300);return()=>window.clearTimeout(timer);},[search]);
   const changePage=(key,nextPage)=>setPageNumbers(previous=>({...previous,[key]:nextPage}));
   const changeHistoryResourceType=value=>{setHistoryResourceType(value);setPageNumbers(previous=>({...previous,audit:1}));};

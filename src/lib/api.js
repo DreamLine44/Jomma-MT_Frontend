@@ -244,7 +244,8 @@ export async function api(path, options = {}, retry = true, transientRetry = tru
   }
   return json;
 }
-export const get = (path) => {
+export const get = (path, { fresh = false } = {}) => {
+  if (fresh) return api(path, { cache: 'no-store' });
   const key = `${accessToken}:${path}`;
   if (inFlightGets.has(key)) return inFlightGets.get(key);
   const request = api(path).finally(() => {

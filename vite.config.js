@@ -13,12 +13,15 @@ if(Boolean(tlsKeyPath)!==Boolean(tlsCertPath)){
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, frontendRoot, '');
   const backendEnv = mode === 'production' ? {} : loadEnv(mode, backendRoot, '');
-  const frontendRealtimeValue = env.VITE_REALTIME_ENABLED || 'false';
+  const realtimeDefault = mode === 'test' ? 'false' : 'true';
+  const frontendRealtimeValue = mode === 'test' ? 'false' : env.VITE_REALTIME_ENABLED || realtimeDefault;
   const backendRealtimeValue = mode === 'production'
     ? frontendRealtimeValue
-    : (process.env.REALTIME_ENABLED === undefined
+    : mode === 'test'
+      ? 'false'
+      : (process.env.REALTIME_ENABLED === undefined
       ? backendEnv.REALTIME_ENABLED
-      : process.env.REALTIME_ENABLED) || 'false';
+      : process.env.REALTIME_ENABLED) || realtimeDefault;
   if (!['true', 'false'].includes(frontendRealtimeValue.toLowerCase())) {
     throw new Error('VITE_REALTIME_ENABLED must be true or false.');
   }

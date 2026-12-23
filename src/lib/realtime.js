@@ -8,7 +8,7 @@ export function connectRealtime(token) {
   if (socket) socket.disconnect();
   socket = io(API_ORIGIN, {
     auth: { token },
-    transports: ['websocket', 'polling'],
+    transports: ['websocket'],
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10000

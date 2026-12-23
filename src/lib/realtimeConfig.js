@@ -3,11 +3,14 @@ export const REALTIME_ALLOWED_KEYS = Object.freeze([
   'transfers',
   'transferStats',
   'payments',
-  'receipts'
+  'receipts',
+  'fundings',
+  'pendingFundingCount',
+  'wallets',
+  'summary',
+  'ledger',
+  'audit'
 ]);
-
-export const REALTIME_POLL_INTERVAL_MS = 30000;
-export const REALTIME_MAX_BACKOFF_MS = 120000;
 
 export function filterRealtimeKeys(keys) {
   if (!Array.isArray(keys)) return [];
