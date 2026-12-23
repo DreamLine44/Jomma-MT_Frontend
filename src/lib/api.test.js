@@ -189,18 +189,32 @@ describe('frontend session storage', () => {
     expect(await response.blob.text()).toContain('TRF-1');
   });
 
-  it('accepts ZIP receipt bundles and preserves the server-provided filename', async () => {
-    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('PK\u0003\u0004',{
+  it('accepts direct PDF receipt downloads and preserves the server-provided filename', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('%PDF-1.4',{
       status:200,
       headers:{
-        'content-type':'application/zip',
-        'content-disposition':'attachment; filename=JT-Transfer-receipts.zip'
+        'content-type':'application/pdf',
+        'content-disposition':'attachment; filename=JT-Transfer-TRF-1.pdf'
       }
     })));
 
-    const response=await api('/transfers/receipts/archive');
-    expect(response.filename).toBe('JT-Transfer-receipts.zip');
-    expect(await response.blob.text()).toBe('PK\u0003\u0004');
+    const response=await api('/transfers/507f1f77bcf86cd799439011/receipt');
+    expect(response.filename).toBe('JT-Transfer-TRF-1.pdf');
+    expect(await response.blob.text()).toBe('%PDF-1.4');
+  });
+
+  it('accepts payout record CSV downloads and preserves the server-provided filename', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('Reference\r\nTRF-1\r\n',{
+      status:200,
+      headers:{
+        'content-type':'text/csv; charset=utf-8',
+        'content-disposition':'attachment; filename=JT-Transfer-payouts.csv'
+      }
+    })));
+
+    const response=await api('/transfers/export?scope=payouts');
+    expect(response.filename).toBe('JT-Transfer-payouts.csv');
+    expect(await response.blob.text()).toContain('TRF-1');
   });
 
   it('sends the selected language with API requests', async () => {

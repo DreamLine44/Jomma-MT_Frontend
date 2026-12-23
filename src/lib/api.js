@@ -186,8 +186,8 @@ export async function api(path, options = {}, retry = true, transientRetry = tru
     }
   }
   const type = (res.headers.get('content-type') || '').toLowerCase();
-  if ((type.includes('application/pdf') || type.includes('text/csv') || type.includes('application/zip')) && res.ok) {
-    const defaultFilename = type.includes('text/csv') ? 'transactions.csv' : type.includes('application/zip') ? 'receipts.zip' : 'receipt.pdf';
+  if ((type.includes('application/pdf') || type.includes('text/csv')) && res.ok) {
+    const defaultFilename = type.includes('text/csv') ? 'transactions.csv' : 'receipt.pdf';
     return { blob: await res.blob(), filename: res.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || defaultFilename };
   }
   if (res.status === 204) return {};

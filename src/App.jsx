@@ -532,7 +532,6 @@ function Overview({user,data,pagination,isAdmin,isSuperAdmin,isAgent,canReadWall
 function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,setSelected,run,notify,busy=false,receiptsOnly=false,pagination,onPageChange,archiveMode=false,archiveView='archived',setArchiveView}) {
   const { t } = useI18n();
   const [exporting,setExporting]=useState(false);
-  const [archiving,setArchiving]=useState(false);
   const idempotencyKeyForPayload=useMemo(()=>createPayloadIdempotencyKeyResolver(),[]);
   const approved=user.status==='ACTIVE',admin=approved&&['SUPER_ADMIN','ADMIN'].includes(role),agent=approved&&role==='AGENT';
   const canAction=permission=>role==='SUPER_ADMIN'||(Array.isArray(user?.permissions)&&user.permissions.includes(permission));
@@ -572,18 +571,6 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
       setExporting(false);
     }
   };
-  const downloadReceiptBundle=async()=>{
-    setArchiving(true);
-    try {
-      const params=new URLSearchParams();
-      addTransferQueryFilters(params,filters,search.trim());
-      await download(`/transfers/receipts/archive?${params.toString()}`);
-    } catch(error) {
-      notify(error.message);
-    } finally {
-      setArchiving(false);
-    }
-  };
   const updateArchive=(transfer,archived)=>run(()=>patch(`/transfers/${transfer._id}/archive`,{archived}),{
     resetPages:['transfers'],
     successMessage:archived?'Transfer moved to your archive.':'Transfer restored from your archive.'
@@ -621,7 +608,7 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
     </div>}
     <div className="toolbar transfer-toolbar">
       <div className="search-box"><Search size={17}/><input aria-label="Search transfers" placeholder={archiveMode?'Search archived or important transfers…':receiptsOnly?'Filter visible receipts…':'Search by reference, sender, recipient or phone…'} value={search} onChange={event=>setSearch(event.target.value)}/></div>
-      <div className="toolbar-right"><span className="result-count" aria-live="polite">{pagination?.total??rows.length} records</span>{!archiveMode&&<><Button variant="secondary" size="small" icon={Download} disabled={exporting} onClick={downloadRecords}>{exporting?'Preparing file…':'Download matching records (CSV)'}</Button><Button variant="secondary" size="small" icon={FileText} disabled={archiving} onClick={downloadReceiptBundle}>{archiving?'Preparing file…':'Download matching receipts (ZIP)'}</Button></>}</div>
+      <div className="toolbar-right"><span className="result-count" aria-live="polite">{pagination?.total??rows.length} records</span>{!archiveMode&&<Button variant="secondary" size="small" icon={Download} disabled={exporting} onClick={downloadRecords}>{exporting?'Preparing file…':'Download matching records (CSV)'}</Button>}</div>
     </div>
     {!archiveMode&&<details className="advanced-transfer-filters">
       <summary>More filters <span>Period, exact status, date range and sorting</span></summary>
@@ -664,7 +651,7 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
           : !receiptsOnly&&['PAID','REJECTED','CANCELLED'].includes(transfer.status)&&!transfer.archiveState?.archivedAt&&<button className="mini-action" title="Move to archive" aria-label={`Move ${transfer.reference} to archive`} disabled={busy} onClick={()=>updateArchive(transfer,true)}><ArchiveIcon size={15}/></button>}
         {admin&&canAction('TRANSFERS_CANCEL')&&['PENDING_APPROVAL','APPROVED','ASSIGNED','PROCESSING','ON_HOLD'].includes(transfer.status)&&<button className="mini-action" title="More actions" onClick={()=>action('transfer-more',transfer)}><MoreHorizontal size={15}/></button>}
       </div></td>
-      <td data-label="Receipt" className="receipt-download-cell" onClick={event=>event.stopPropagation()}>{receiptAvailable(transfer)?<button className="mini-action receipt-download-action" title="Download receipt" aria-label={`${t('Download receipt')} ${transfer.reference}`} onClick={()=>download(`/transfers/${transfer._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button>:<span aria-label="Receipt unavailable">—</span>}</td>
+      <td data-label="Receipt" className="receipt-download-cell" onClick={event=>event.stopPropagation()}>{receiptAvailable(transfer)?<button className="mini-action receipt-download-action" title={t('Download receipt')} aria-label={`${t('Download receipt')} ${transfer.reference}`} onClick={()=>download(`/transfers/${transfer._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button>:<span aria-label="Receipt unavailable">—</span>}</td>
     </tr>}/>
     </div>
   </section></Localized>;
@@ -748,7 +735,37 @@ function Wallets({data,isAgent=false,setModal,setSelected,canAdjust=false,isSupe
 }
 function WalletCards({wallets=[],downloadKeyPrefix='',onDownload,downloading=''}){return <Localized><div className="wallet-card-grid">{wallets.map(wallet=>{const busy=downloading===`${downloadKeyPrefix}-${wallet.currency}`;return <div className="wallet-balance-card" key={wallet.currency}><div className="wallet-card-top"><span className={`currency-symbol ${String(wallet.currency).toLowerCase()}`}>{wallet.currency==='EUR'?'€':wallet.currency==='GBP'?'£':'D'}</span><b>{wallet.currency} wallet</b><span className="wallet-dots">•••</span></div><div className="wallet-amount">{money(wallet.availableMinor,wallet.currency)}</div><small>AVAILABLE BALANCE</small><div className="wallet-breakdown"><div><span>Reserved</span><b>{money(wallet.reservedMinor,wallet.currency)}</b></div><div><span>Paid out</span><b>{money(wallet.paidOutMinor,wallet.currency)}</b></div><div><span>Pending funding</span><b>{money(wallet.pendingDepositMinor,wallet.currency)}</b></div></div>{wallet.disputedFundingCount>0&&<div className="wallet-warning"><AlertTriangle size={13}/>{wallet.disputedFundingCount} disputed funding record(s)</div>}<div className="wallet-statement-action"><Button variant="secondary" size="small" icon={Download} disabled={busy} onClick={()=>onDownload(wallet.currency)}>{busy?'Preparing file…':'Download statement (CSV)'}</Button></div></div>})}</div></Localized>;}
 function Funding({data,role,user,accountApproved,canFund,canAdjust,setModal,setSelected,run,pagination,onPageChange,busy=false}){const admin=['SUPER_ADMIN','ADMIN'].includes(role);const rows=data.fundings||[];return <Localized><section className="panel"><div className="panel-head"><div><h3>Wallet funding records</h3><p>Agent funding remains pending until the receiving agent confirms it. To credit your own administrator wallet, use the audited wallet adjustment.</p></div><div className="row-actions">{admin&&canAdjust&&<Button size="small" variant="secondary" icon={HandCoins} onClick={()=>{setSelected({id:user.id,name:user.name,email:user.email,status:user.status});setModal('adjustment')}}>Add funds to my wallet</Button>}{admin&&canFund&&<Button size="small" icon={Plus} onClick={()=>setModal('funding')}>Record agent funding</Button>}</div></div><Table columns={['REFERENCE','AGENT','AMOUNT','STATUS','CREATED','ACTIONS']} rows={rows} pagination={pagination} onPageChange={onPageChange} empty={{title:'No funding records',text:'Funding records will appear here when created.'}} renderRow={f=><tr key={f._id}><td><b className="ref">{f.reference}</b><small className="block">{shortId(f._id)}</small></td><td><div className="primary-cell">{f.agent?.name||'Your wallet'}</div><small>{f.createdBy?.name?'Recorded by '+f.createdBy.name:''}</small></td><td><b>{money(f.amountMinor,f.currency)}</b><small className="block">{f.currency}</small></td><td><Badge value={f.status}/></td><td>{date(f.createdAt)}</td><td><div className="row-actions">{accountApproved&&!admin&&f.status==='PENDING_CONFIRMATION'&&<><button className="mini-action success" title="Confirm funding" disabled={busy} onClick={()=>run(()=>post(`/wallets/fundings/${f._id}/confirm`))}><Check size={15}/></button><button className="mini-action danger" title="Dispute funding" disabled={busy} onClick={()=>{setSelected(f);setModal('dispute-funding')}}><AlertTriangle size={15}/></button></>}{admin&&canFund&&f.status==='DISPUTED'&&<button className="mini-action" title="Resolve dispute" disabled={busy} onClick={()=>{setSelected(f);setModal('resolve-funding')}}><Eye size={15}/></button>}{admin&&canFund&&['PENDING_CONFIRMATION','DISPUTED'].includes(f.status)&&<button className="mini-action danger" title="Cancel funding" disabled={busy} onClick={()=>{setSelected(f);setModal('cancel-funding')}}><Ban size={15}/></button>}</div></td></tr>}/></section></Localized>}
-function Payments({data,isAgent,notify,pagination,onPageChange}){const rows=data.payments||[];return <Localized><section className="panel"><div className="panel-head"><div><h3>{isAgent?'Your completed payouts':'Completed payouts'}</h3><p>Only transfers with a recorded payout appear in this register.</p></div><div className="result-count">{pagination?.total??rows.length} records</div></div><Table tableClassName="payments-table" columns={['REFERENCE','RECIPIENT','PAYOUT','AGENT','PAID DATE','RECEIPT']} rows={rows} pagination={pagination} onPageChange={onPageChange} empty={{title:'No completed payouts',text:'Completed payouts will be listed here.'}} renderRow={p=><tr key={p._id}><td><b className="ref">{p.reference}</b></td><td><div className="primary-cell">{p.recipientName}</div><small>{p.recipientPhone}</small></td><td><b>{money(p.payoutAmountMinor,p.payoutCurrency)}</b></td><td>{p.assignedAgent?.name||'You'}</td><td>{date(p.paidAt)}</td><td className="receipt-download-cell"><button className="mini-action receipt-download-action" title="Download receipt" aria-label={`Download receipt for ${p.reference}`} onClick={()=>download(`/transfers/${p._id}/receipt`).catch(e=>notify(e.message))}><Download size={15}/></button></td></tr>}/></section></Localized>}
+function Payments({data,isAgent,notify,pagination,onPageChange}) {
+  const rows=data.payments||[];
+  const [exporting,setExporting]=useState(false);
+  const downloadPayoutRecords=async()=>{
+    setExporting(true);
+    try {
+      await download('/transfers/export?scope=payouts&sortBy=createdAt&sortOrder=desc');
+    } catch(error) {
+      notify(error.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+  return <Localized><section className="panel">
+    <div className="panel-head">
+      <div><h3>{isAgent?'Your completed payouts':'Completed payouts'}</h3><p>Only transfers with a recorded payout appear in this register.</p></div>
+      <div className="toolbar-right">
+        <div className="result-count">{pagination?.total??rows.length} records</div>
+        <Button variant="secondary" size="small" icon={Download} disabled={exporting} onClick={downloadPayoutRecords}>{exporting?'Preparing file…':'Download payout records (CSV)'}</Button>
+      </div>
+    </div>
+    <Table tableClassName="payments-table" columns={['REFERENCE','RECIPIENT','PAYOUT','AGENT','PAID DATE','RECEIPT']} rows={rows} pagination={pagination} onPageChange={onPageChange} empty={{title:'No completed payouts',text:'Completed payouts will be listed here.'}} renderRow={p=><tr key={p._id}>
+      <td><b className="ref">{p.reference}</b></td>
+      <td><div className="primary-cell">{p.recipientName}</div><small>{p.recipientPhone}</small></td>
+      <td><b>{money(p.payoutAmountMinor,p.payoutCurrency)}</b></td>
+      <td>{p.assignedAgent?.name||'You'}</td>
+      <td>{date(p.paidAt)}</td>
+      <td className="receipt-download-cell"><button className="mini-action receipt-download-action" title="Download receipt PDF" aria-label={`Download PDF receipt for ${p.reference}`} onClick={()=>download(`/transfers/${p._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button></td>
+    </tr>}/>
+  </section></Localized>;
+}
 function Team({data,isSuper,canWrite,activeAgentsOnly=false,teamView='all',setTeamView,setModal,setSelected,run,onInvitationCreated,pagination,onPageChange,pendingPagination,onPendingPageChange}){
   const users=data.users||[];
   const pendingUsers=data.pendingUsers||[];
