@@ -1548,7 +1548,51 @@ body{background:var(--canvas);color:var(--text-strong)}
 
 .mobile-bottom-nav{display:none}
 
+.agent-wallet-overview{margin-bottom:14px;padding:18px;border-radius:18px;background:linear-gradient(145deg,#102f62,#1769d2);color:#fff;box-shadow:0 14px 30px rgba(16,47,98,.18)}
+.agent-wallet-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.agent-wallet-heading span{display:block;font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:#cfe0f8}
+.agent-wallet-heading h2{margin:3px 0 0;font-size:22px}
+.agent-wallet-currency-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.agent-wallet-card{min-width:0;padding:14px;border:1px solid rgba(255,255,255,.22);border-radius:14px;background:rgba(255,255,255,.12)}
+.agent-wallet-card-top{display:flex;align-items:center;gap:8px;margin-bottom:16px}
+.agent-wallet-card-top b{font-size:14px}
+.agent-wallet-card>span{display:block;color:#dce8f8;font-size:12px}
+.agent-wallet-card>strong{display:block;margin-top:3px;font-size:22px;overflow-wrap:anywhere}
+.agent-wallet-card-metrics{display:grid;gap:5px;margin-top:13px;padding-top:10px;border-top:1px solid rgba(255,255,255,.18)}
+.agent-wallet-card-metrics div{display:flex;justify-content:space-between;gap:8px;font-size:11px}
+.agent-wallet-card-metrics span{color:#dce8f8}
+.agent-wallet-card-metrics b{font-size:11px;text-align:right}
+.agent-wallet-pending{margin-top:9px;color:#fff4ce;font-size:11px}
+.agent-wallet-account{padding-bottom:16px}
+.agent-wallet-account .wallet-card-grid{margin-top:14px}
+.agent-wallet-history-head h3{margin:0;font-size:18px}
+.agent-wallet-history-head p{margin:4px 0 14px;color:#657895;font-size:13px}
+.agent-wallet-tabs{display:grid;grid-template-columns:1fr 1fr;background:#eef3f8;padding:4px;border-radius:12px;margin-bottom:10px}
+.agent-wallet-tabs button{min-height:40px;border:0;border-radius:9px;background:transparent;color:#657895;font-weight:700}
+.agent-wallet-tabs button.active{background:#fff;color:#1769d2;box-shadow:0 2px 8px rgba(21,50,85,.08)}
+.wallet-activity-list,.wallet-funding-list{display:grid}
+.wallet-activity-row,.wallet-funding-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px;padding:13px 2px;border-bottom:1px solid #edf1f7}
+.wallet-activity-row:last-child,.wallet-funding-row:last-child{border-bottom:0}
+.wallet-activity-icon,.wallet-funding-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center}
+.wallet-activity-icon.credit,.wallet-funding-icon{background:#eaf6ef;color:#19845c}
+.wallet-activity-icon.debit{background:#fff0ef;color:#c84d43}
+.wallet-activity-main,.wallet-funding-row>div:nth-child(2){min-width:0;display:grid;gap:3px}
+.wallet-activity-main b,.wallet-funding-row b{font-size:14px;color:#172d4d}
+.wallet-activity-main span,.wallet-funding-row span{font-size:12px;color:#657895;overflow-wrap:anywhere}
+.wallet-activity-main small,.wallet-funding-row small{font-size:11px;color:#8794a8}
+.wallet-activity-amount{text-align:right}
+.wallet-activity-amount b{display:block;font-size:14px}
+.wallet-activity-amount.credit{color:#19845c}
+.wallet-activity-amount.debit{color:#c84d43}
+.wallet-activity-amount small{display:block;margin-top:3px;font-size:10px;color:#8794a8}
+
 @media(max-width:820px){
+  .agent-wallet-currency-list{grid-template-columns:1fr}
+  .agent-wallet-card{display:grid;grid-template-columns:1fr auto;align-items:center}
+  .agent-wallet-card-top{grid-column:1/-1;margin-bottom:8px}
+  .agent-wallet-card>strong{font-size:20px;text-align:right}
+  .agent-wallet-card-metrics{grid-column:1/-1}
+  .agent-wallet-pending{grid-column:1/-1}
   .mobile-bottom-nav{
     position:fixed;
     left:12px;
@@ -1598,6 +1642,12 @@ body{background:var(--canvas);color:var(--text-strong)}
 }
 
 @media(max-width:560px){
+  .agent-wallet-overview{padding:15px;border-radius:16px}
+  .agent-wallet-card{padding:12px}
+  .wallet-activity-row,.wallet-funding-row{grid-template-columns:38px minmax(0,1fr)}
+  .wallet-activity-icon,.wallet-funding-icon{width:38px;height:38px}
+  .wallet-activity-amount{grid-column:2;text-align:left}
+  .wallet-funding-row .badge{grid-column:2;width:max-content}
   .mobile-bottom-nav{left:8px;right:8px}
   .page-heading{flex-direction:column}
   .page-heading>div:first-child{width:100%}

@@ -1,6 +1,6 @@
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Archive as ArchiveIcon, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Bell, Check,
+  Activity, Archive as ArchiveIcon, ArchiveRestore, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, Check,
   ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Coins, Download, FileText, HandCoins,
   LayoutDashboard, LogOut, Menu, MoreHorizontal, Pencil, Plus, Search, ShieldCheck,
   SlidersHorizontal, Users, Wallet, X, RefreshCw, AlertTriangle, CheckCircle2, Copy, Mail, Building2,
@@ -781,16 +781,76 @@ function Wallets({data,isAgent=false,setModal,setSelected,canAdjust=false,isSupe
     <label><span>Sort by</span><select value={sortOrder} onChange={event=>setSortOrder(event.target.value)}><option value="desc">Newest first</option><option value="asc">Oldest first</option></select></label>
   </div><p className="transfer-export-note">Statements include confirmed deposits, wallet adjustments, transfer reservations, released funds and payouts. The running balance excludes money already paid out.</p></>;
   return <Localized><div className="stack-lg">
-    {isAgent?<section className="panel">
-      <div className="panel-head"><div><h3>Your wallet balances</h3><p>Available funds are separate from reserved funds and pending deposits.</p></div></div>
-      {statementFilters}
-      <WalletCards wallets={own} downloadKeyPrefix={userId} onDownload={currency=>downloadStatement(userId,currency)} downloading={downloading}/>
-    </section>:agents.length?agents.map(account=><section className="panel agent-wallet-panel" key={account.agent.id}>
-      <div className="panel-head"><div className="agent-heading"><div className="avatar">{(account.agent.name||'A')[0]}</div><div><h3>{account.agent.name}</h3><p>{account.agent.email} · {account.agent.phone||'No phone provided'}</p></div></div><div className="agent-heading-right"><Badge value={account.agent.status}/>{canAdjust&&(isSuperAdmin||account.agent.status==='ACTIVE')&&<Button size="small" variant="secondary" onClick={()=>{setSelected(account.agent);setModal('adjustment')}}>{String(account.agent.id)===String(userId)?'Adjust my wallet':'Adjust funds'}</Button>}</div></div>
-      {statementFilters}
-      <WalletCards wallets={account.wallets||[]} downloadKeyPrefix={account.agent.id} onDownload={currency=>downloadStatement(account.agent.id,currency)} downloading={downloading}/>
-    </section>):<section className="panel"><Empty title="No agent wallets found" text="Agent wallets appear here after an agent account is created."/></section>}
+    {isAgent?<AgentWalletDashboard
+      wallets={own}
+      ledger={data.ledger||[]}
+      fundings={data.fundings||[]}
+      statementFilters={statementFilters}
+      downloadKeyPrefix={userId}
+      onDownload={currency=>downloadStatement(userId,currency)}
+      downloading={downloading}
+    />:<>
+      {agents.length>0&&<section className="panel wallet-statement-controls">
+        <div className="panel-head"><div><h3>Statement options</h3><p>Choose a period, then download from any wallet card.</p></div></div>
+        {statementFilters}
+      </section>}
+      {agents.length?agents.map(account=><section className="panel agent-wallet-panel" key={account.agent.id}>
+        <div className="panel-head"><div className="agent-heading"><div className="avatar">{(account.agent.name||'A')[0]}</div><div><h3>{account.agent.name}</h3><p>{account.agent.email} · {account.agent.phone||'No phone provided'}</p></div></div><div className="agent-heading-right"><Badge value={account.agent.status}/>{canAdjust&&(isSuperAdmin||account.agent.status==='ACTIVE')&&<Button size="small" variant="secondary" onClick={()=>{setSelected(account.agent);setModal('adjustment')}}>{String(account.agent.id)===String(userId)?'Adjust my wallet':'Adjust funds'}</Button>}</div></div>
+        <WalletCards wallets={account.wallets||[]} downloadKeyPrefix={account.agent.id} onDownload={currency=>downloadStatement(account.agent.id,currency)} downloading={downloading}/>
+      </section>):<section className="panel"><Empty title="No agent wallets found" text="Agent wallets appear here after an agent account is created."/></section>}
+    </>}
   </div></Localized>;
+}
+function AgentWalletDashboard({wallets=[],ledger=[],fundings=[],statementFilters,downloadKeyPrefix,onDownload,downloading=''}) {
+  const [tab,setTab]=useState('activity');
+  const formatEntryType=value=>String(value||'Wallet movement').replaceAll('_',' ').toLowerCase().replace(/\b\w/g,char=>char.toUpperCase());
+  const ledgerRows=ledger.slice(0,30);
+  const fundingRows=fundings.slice(0,20);
+  return <Localized><>
+    <section className="agent-wallet-overview">
+      <div className="agent-wallet-heading"><div><span>My wallets</span><h2>Wallet overview</h2></div><ShieldCheck size={22}/></div>
+      <div className="agent-wallet-currency-list">
+        {wallets.map(wallet=>{
+          const busy=downloading===`${downloadKeyPrefix}-${wallet.currency}`;
+          return <article className="agent-wallet-card" key={wallet.currency}>
+          <div className="agent-wallet-card-top"><span className={`currency-symbol ${String(wallet.currency).toLowerCase()}`}>{wallet.currency==='EUR'?'€':wallet.currency==='GBP'?'£':'D'}</span><b>{wallet.currency}</b></div>
+          <span>Available balance</span>
+          <strong>{money(wallet.availableMinor,wallet.currency)}</strong>
+          <div className="agent-wallet-card-metrics">
+            <div><span>Reserved</span><b>{money(wallet.reservedMinor,wallet.currency)}</b></div>
+            <div><span>Paid out</span><b>{money(wallet.paidOutMinor,wallet.currency)}</b></div>
+          </div>
+          {wallet.pendingDepositMinor>0&&<div className="agent-wallet-pending">Pending funding: {money(wallet.pendingDepositMinor,wallet.currency)}</div>}
+          <Button variant="secondary" size="small" icon={Download} disabled={busy} onClick={()=>onDownload(wallet.currency)}>{busy?'Preparing…':'Download statement'}</Button>
+        </article>})}
+      </div>
+    </section>
+    <section className="panel agent-wallet-account">
+      <div className="panel-head"><div><h3>Statement options</h3><p>Choose a period, then download for each currency.</p></div></div>
+      {statementFilters}
+    </section>
+    <section className="panel agent-wallet-history">
+      <div className="agent-wallet-history-head"><div><h3>My wallet activity</h3><p>Money added, reserved, released and paid out.</p></div></div>
+      <div className="agent-wallet-tabs" role="tablist" aria-label="Wallet activity type">
+        <button type="button" role="tab" aria-selected={tab==='activity'} className={tab==='activity'?'active':''} onClick={()=>setTab('activity')}>Movements</button>
+        <button type="button" role="tab" aria-selected={tab==='funding'} className={tab==='funding'?'active':''} onClick={()=>setTab('funding')}>Funding</button>
+      </div>
+      {tab==='activity'?(ledgerRows.length?<div className="wallet-activity-list">{ledgerRows.map(entry=>{
+        const amount=entry.debitMinor||entry.creditMinor||0;
+        const credit=Boolean(entry.creditMinor);
+        return <article className="wallet-activity-row" key={entry._id}>
+          <div className={`wallet-activity-icon ${credit?'credit':'debit'}`}>{credit?<ArrowDownLeft size={19}/>:<ArrowUpRight size={19}/>}</div>
+          <div className="wallet-activity-main"><b>{formatEntryType(entry.entryType)}</b><span>{entry.reference||entry.transactionId||'Wallet movement'} · {entry.account?.replaceAll('_',' ')||entry.currency}</span><small>{entry.createdBy?.name?`Recorded by ${entry.createdBy.name}`:'System wallet record'} · {date(entry.createdAt)}</small></div>
+          <div className={`wallet-activity-amount ${credit?'credit':'debit'}`}><b>{credit?'+' : '-'}{money(amount,entry.currency)}</b><small>{entry.account?.includes('RESERVED')?'Reserved':entry.account?.includes('PAID_OUT')?'Paid out':'Wallet'}</small></div>
+        </article>;
+      })}</div>:<Empty title="No wallet movements" text="Movements will appear here as wallet activity is recorded."/>) :
+        (fundingRows.length?<div className="wallet-funding-list">{fundingRows.map(funding=><article className="wallet-funding-row" key={funding._id}>
+          <div className="wallet-funding-icon"><HandCoins size={18}/></div>
+          <div><b>{money(funding.amountMinor,funding.currency)}</b><span>{funding.createdBy?.name?`Funded by ${funding.createdBy.name}`:'Funding record'}</span><small>{funding.reference||shortId(funding._id)} · {date(funding.createdAt)}</small></div>
+          <Badge value={funding.status}/>
+        </article>)}</div>:<Empty title="No funding records" text="Admin deposits and adjustments will appear here."/>)}
+    </section>
+  </></Localized>;
 }
 function WalletCards({wallets=[],downloadKeyPrefix='',onDownload,downloading=''}){return <Localized><div className="wallet-card-grid">{wallets.map(wallet=>{const busy=downloading===`${downloadKeyPrefix}-${wallet.currency}`;return <div className="wallet-balance-card" key={wallet.currency}><div className="wallet-card-top"><span className={`currency-symbol ${String(wallet.currency).toLowerCase()}`}>{wallet.currency==='EUR'?'€':wallet.currency==='GBP'?'£':'D'}</span><b>{wallet.currency} wallet</b><span className="wallet-dots">•••</span></div><div className="wallet-amount">{money(wallet.availableMinor,wallet.currency)}</div><small>AVAILABLE BALANCE</small><div className="wallet-breakdown"><div><span>Reserved</span><b>{money(wallet.reservedMinor,wallet.currency)}</b></div><div><span>Paid out</span><b>{money(wallet.paidOutMinor,wallet.currency)}</b></div><div><span>Pending funding</span><b>{money(wallet.pendingDepositMinor,wallet.currency)}</b></div></div>{wallet.disputedFundingCount>0&&<div className="wallet-warning"><AlertTriangle size={13}/>{wallet.disputedFundingCount} disputed funding record(s)</div>}<div className="wallet-statement-action"><Button variant="secondary" size="small" icon={Download} disabled={busy} onClick={()=>onDownload(wallet.currency)}>{busy?'Preparing file…':'Download statement (CSV)'}</Button></div></div>})}</div></Localized>;}
 function Funding({data,role,user,accountApproved,canFund,canAdjust,setModal,setSelected,run,pagination,onPageChange,busy=false}){const admin=['SUPER_ADMIN','ADMIN'].includes(role);const rows=data.fundings||[];return <Localized><section className="panel"><div className="panel-head"><div><h3>Wallet funding records</h3><p>Agent funding remains pending until the receiving agent confirms it. To credit your own administrator wallet, use the audited wallet adjustment.</p></div><div className="row-actions">{admin&&canAdjust&&<Button size="small" variant="secondary" icon={HandCoins} onClick={()=>{setSelected({id:user.id,name:user.name,email:user.email,status:user.status});setModal('adjustment')}}>Add funds to my wallet</Button>}{admin&&canFund&&<Button size="small" icon={Plus} onClick={()=>setModal('funding')}>Record agent funding</Button>}</div></div><Table columns={['REFERENCE','AGENT','AMOUNT','STATUS','CREATED','ACTIONS']} rows={rows} pagination={pagination} onPageChange={onPageChange} empty={{title:'No funding records',text:'Funding records will appear here when created.'}} renderRow={f=><tr key={f._id}><td><b className="ref">{f.reference}</b><small className="block">{shortId(f._id)}</small></td><td><div className="primary-cell">{f.agent?.name||'Your wallet'}</div><small>{f.createdBy?.name?'Recorded by '+f.createdBy.name:''}</small></td><td><b>{money(f.amountMinor,f.currency)}</b><small className="block">{f.currency}</small></td><td><Badge value={f.status}/></td><td>{date(f.createdAt)}</td><td><div className="row-actions">{accountApproved&&!admin&&f.status==='PENDING_CONFIRMATION'&&<><button className="mini-action success" title="Confirm funding" disabled={busy} onClick={()=>run(()=>post(`/wallets/fundings/${f._id}/confirm`))}><Check size={15}/></button><button className="mini-action danger" title="Dispute funding" disabled={busy} onClick={()=>{setSelected(f);setModal('dispute-funding')}}><AlertTriangle size={15}/></button></>}{admin&&canFund&&f.status==='DISPUTED'&&<button className="mini-action" title="Resolve dispute" disabled={busy} onClick={()=>{setSelected(f);setModal('resolve-funding')}}><Eye size={15}/></button>}{admin&&canFund&&['PENDING_CONFIRMATION','DISPUTED'].includes(f.status)&&<button className="mini-action danger" title="Cancel funding" disabled={busy} onClick={()=>{setSelected(f);setModal('cancel-funding')}}><Ban size={15}/></button>}</div></td></tr>}/></section></Localized>}
