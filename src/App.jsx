@@ -492,6 +492,14 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
   ]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
   const allowedPages=nav.flatMap(g=>g.items.map(i=>i[0]));const activePage=isApproved?(allowedPages.includes(page)?page:'Overview'):'Account Security';
   const unread=(data.notificationUnreadCount||0)+chatUnreadCount;
+  const mobilePrimaryPage=isCustomer||isAgent||can('TRANSFERS_READ')?'Transfers':can('WALLETS_READ')?'Wallets':'Overview';
+  const mobilePrimaryIcon=mobilePrimaryPage==='Transfers'?ArrowLeftRight:mobilePrimaryPage==='Wallets'?Wallet:LayoutDashboard;
+  const mobilePrimaryItems=[
+    ['Overview',LayoutDashboard],
+    [mobilePrimaryPage,mobilePrimaryIcon],
+    ['Notifications',Bell],
+    ['More',Menu]
+  ];
   const refreshWorkspace=async()=>{
     setRefreshKey(key=>key+1);
     try{
@@ -534,6 +542,15 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       <footer className="page-footer"><span>© {new Date().getFullYear()} JT Transfer</span><span>Created by Alhassan Trawally</span><span>Version 1.0.0</span></footer>
       </div>
     </main>
+    {isApproved&&<nav className="mobile-bottom-nav" aria-label={t('Mobile navigation')}>
+      {mobilePrimaryItems.map(([label,IconComp])=>{
+        const active=label==='More'?mobileOpen:(label==='Notifications'?activePage==='Notifications':activePage===label);
+        return <button type="button" key={label} className={active?'active':''} aria-current={active&&label!== 'More'?'page':undefined} onClick={()=>{
+          if(label==='More'){setMobileOpen(open=>!open);return;}
+          setPage(label);setMobileOpen(false);
+        }}><span className="mobile-bottom-nav-icon"><Icon icon={IconComp} size={20}/>{label==='Notifications'&&unread>0&&<i/>}</span><span>{t(label)}</span></button>;
+      })}
+    </nav>}
     {modal==='transfer-details'&&<TransferDetailsModal transfer={selected} onClose={()=>{setModal('');setSelected(null)}}/>}
     {modal&&modal!=='transfer-details'&&<ActionModal kind={modal} selected={selected} data={data} user={user} busy={busy} close={()=>{setModal('');setSelected(null)}} run={run}/>}
     {createdInvitation&&<InvitationModal invitation={createdInvitation} onClose={()=>setCreatedInvitation(null)}/>}
