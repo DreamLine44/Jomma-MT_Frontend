@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, clearSession, createIdempotencyKey, createPayloadIdempotencyKeyResolver, get, isSecureApiTransport, post, put, saveSession, cachedUser } from './api';
+import { api, clearSession, createIdempotencyKey, createPayloadIdempotencyKeyResolver, get, isSecureApiTransport, post, put, refreshAccessToken, saveSession, cachedUser } from './api';
 
 describe('frontend session storage', () => {
   beforeEach(() => sessionStorage.clear());
@@ -72,6 +72,35 @@ describe('frontend session storage', () => {
 
     await expect(api('/auth/logout',{method:'POST'})).resolves.toMatchObject({success:true});
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares an in-flight session refresh between API and realtime callers', async () => {
+    saveSession({
+      accessToken:'expired-access',
+      refreshToken:'refresh',
+      user:{id:'507f1f77bcf86cd799439011',name:'Test User',role:'CUSTOMER'}
+    });
+    const refreshed=new Response(JSON.stringify({
+      success:true,
+      data:{accessToken:'new-access',refreshToken:'new-refresh'}
+    }),{status:200,headers:{'content-type':'application/json'}});
+    const fetchMock=vi.fn().mockResolvedValue(refreshed);
+    const refreshEvent=vi.fn();
+    vi.stubGlobal('fetch',fetchMock);
+    window.addEventListener('jm:access-token-refreshed',refreshEvent);
+
+    try {
+      await expect(Promise.all([refreshAccessToken(),refreshAccessToken()])).resolves.toEqual([
+        'new-access',
+        'new-access'
+      ]);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(refreshEvent).toHaveBeenCalledOnce();
+      expect(sessionStorage.getItem('jm_access')).toBe('new-access');
+      expect(sessionStorage.getItem('jm_refresh')).toBe('new-refresh');
+    } finally {
+      window.removeEventListener('jm:access-token-refreshed',refreshEvent);
+    }
   });
 
   it('keeps a caller-provided idempotency key on retry-safe mutations', async () => {
@@ -187,6 +216,20 @@ describe('frontend session storage', () => {
     const response=await api('/transfers/export');
     expect(response.filename).toBe('JT-Transfer-transactions.csv');
     expect(await response.blob.text()).toContain('TRF-1');
+  });
+
+  it('accepts filtered PDF report downloads and preserves the server-provided filename', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('%PDF-1.4',{
+      status:200,
+      headers:{
+        'content-type':'application/pdf',
+        'content-disposition':'attachment; filename=JT-Transfer-transactions.pdf'
+      }
+    })));
+
+    const response=await api('/transfers/export/pdf?status=PAID');
+    expect(response.filename).toBe('JT-Transfer-transactions.pdf');
+    expect(await response.blob.text()).toBe('%PDF-1.4');
   });
 
   it('accepts direct PDF receipt downloads and preserves the server-provided filename', async () => {

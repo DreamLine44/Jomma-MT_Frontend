@@ -144,6 +144,22 @@ async function rotateToken() {
   accessToken = json.data.accessToken;
   sessionStorage.setItem('jm_access', accessToken);
   sessionStorage.setItem('jm_refresh', json.data.refreshToken);
+  window.dispatchEvent(new Event('jm:access-token-refreshed'));
+}
+export async function refreshAccessToken() {
+  const request = refreshing || (refreshing = rotateToken());
+  try {
+    await request;
+    return accessToken;
+  } catch (error) {
+    if (error.status === 400 || error.status === 401 || ['INVALID_REFRESH_TOKEN','INVALID_TOKEN'].includes(error.code)) {
+      clearSession();
+      window.dispatchEvent(new Event('jm:session-expired'));
+    }
+    throw error;
+  } finally {
+    if (refreshing === request) refreshing = null;
+  }
 }
 const waitForTransientRetry = () => new Promise(resolve => globalThis.setTimeout(resolve, 750));
 
@@ -175,15 +191,8 @@ export async function api(path, options = {}, retry = true, transientRetry = tru
     throw unreachable;
   }
   if (res.status === 401 && retry && !['/auth/login','/auth/register','/auth/refresh'].includes(path)) {
-    try { refreshing ||= rotateToken(); await refreshing; refreshing = null; return api(path, options, false, transientRetry); }
-    catch (e) {
-      refreshing = null;
-      if (e.status === 400 || e.status === 401 || ['INVALID_REFRESH_TOKEN','INVALID_TOKEN'].includes(e.code)) {
-        clearSession();
-        window.dispatchEvent(new Event('jm:session-expired'));
-      }
-      throw e;
-    }
+    await refreshAccessToken();
+    return api(path, options, false, transientRetry);
   }
   const type = (res.headers.get('content-type') || '').toLowerCase();
   if ((type.includes('application/pdf') || type.includes('text/csv')) && res.ok) {

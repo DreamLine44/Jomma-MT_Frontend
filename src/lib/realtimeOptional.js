@@ -5,17 +5,11 @@ let adapterPromise = null;
 
 export async function connectRealtime(token) {
   if (import.meta.env.VITE_REALTIME_ENABLED !== 'true') return null;
-  try {
-    const loadAdapter = realtimeModuleLoaders['./realtime.js'];
-    if (!loadAdapter) return null;
-    adapterPromise ||= loadAdapter();
-    const adapter = await adapterPromise;
-    return adapter.connectRealtime(token);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    console.warn(`Realtime adapter could not be loaded: ${detail}`);
-    return null;
-  }
+  const loadAdapter = realtimeModuleLoaders['./realtime.js'];
+  if (!loadAdapter) throw new Error('Realtime is enabled, but its client adapter is unavailable.');
+  adapterPromise ||= loadAdapter();
+  const adapter = await adapterPromise;
+  return adapter.connectRealtime(token);
 }
 
 export async function disconnectRealtime() {

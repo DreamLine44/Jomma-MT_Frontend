@@ -15,10 +15,21 @@ describe('transfer metrics', () => {
     }, 'AGENT');
 
     expect(items.map(item => [item.label, item.value, item.view])).toEqual([
+      ['All together', 36, 'ALL'],
       ['Ready for you', 7, 'AWAITING_APPROVAL'],
       ['Confirmed & in progress', 13, 'CONFIRMED'],
       ['Completed', 6, 'COMPLETED'],
       ['Closed', 15, 'CLOSED']
     ]);
+  });
+
+  it('uses the server total for the all-records view when provided', () => {
+    const items = transferMetricItems({ PAID: 2 }, 'ADMIN', 9);
+    expect(items[0]).toEqual({
+      label: 'All together',
+      value: 9,
+      view: 'ALL',
+      tone: 'all'
+    });
   });
 });

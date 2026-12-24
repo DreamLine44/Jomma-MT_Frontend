@@ -597,7 +597,7 @@ td small,.block,.field small,.btn.small,.badge{font-size:12px}
 .transfer-workspace{padding:22px}
 .transfer-overview-grid{
   display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-columns:repeat(5,minmax(0,1fr));
   gap:12px;
   margin-bottom:16px;
 }
@@ -628,7 +628,20 @@ td small,.block,.field small,.btn.small,.badge{font-size:12px}
 .transfer-overview-card.progress{border-left:4px solid #397fd5}
 .transfer-overview-card.complete{border-left:4px solid #23936a}
 .transfer-overview-card.closed{border-left:4px solid #8a98ad}
+.transfer-overview-card.all{border-left:4px solid #5b6f8d}
 .transfer-toolbar{margin-top:4px}
+.download-options{position:relative;z-index:5}
+.download-options>summary{display:flex;align-items:center;justify-content:center;gap:7px;list-style:none;white-space:nowrap;cursor:pointer}
+.download-options>summary::-webkit-details-marker{display:none}
+.download-options[open]>summary{border-color:#9bbce5;background:#f4f8ff}
+.download-options-list{position:absolute;top:calc(100% + 6px);right:0;display:grid;min-width:220px;padding:5px;border:1px solid #dce5f1;border-radius:10px;background:#fff;box-shadow:0 12px 30px rgba(20,49,90,.16)}
+.download-options-list button{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;border-radius:7px;background:transparent;color:#203a5d;text-align:left;cursor:pointer}
+.download-options-list button:hover:not(:disabled),.download-options-list button:focus-visible{background:#f1f6fd}
+.download-options-list button:disabled{opacity:.55;cursor:wait}
+.download-options-list button>svg{flex:0 0 auto;color:#397fd5}
+.download-options-list button span{display:grid;gap:2px}
+.download-options-list button b{font-size:13px}
+.download-options-list button small{color:#71829b;font-size:11px}
 .advanced-transfer-filters{
   margin:12px 0 16px;
   border:1px solid #dde6f2;
@@ -1439,8 +1452,12 @@ body{background:var(--canvas);color:var(--text-strong)}
   .panel-head{flex-wrap:wrap;gap:9px}
   .panel-head>div{flex:1 1 100%;min-width:0}
   .panel-head .btn,.panel-head .result-count,.panel-head .archive-view-select{max-width:100%}
+  .panel-head .row-actions{width:100%;flex-wrap:wrap}
+  .panel-head .row-actions>.btn{flex:1 1 100%;width:100%;white-space:normal}
   .toolbar-right{justify-content:flex-start}
-  .toolbar-right>.btn{flex:1 1 100%;width:100%;white-space:normal}
+  .toolbar-right>.btn,.toolbar-right>.download-options{flex:1 1 100%;width:100%}
+  .download-options>summary{width:100%;white-space:normal}
+  .download-options-list{right:auto;left:0;width:100%}
   .section-title-row{flex-wrap:wrap;gap:5px}
   .section-title-row>span{white-space:normal}
   .transfer-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1487,7 +1504,7 @@ body{background:var(--canvas);color:var(--text-strong)}
   .modal-actions{flex-wrap:wrap}
   .modal-actions .btn{flex:1 1 calc(50% - 6px);min-width:0;white-space:normal}
   .form-grid,.permission-grid,.recovery-codes>div{grid-template-columns:1fr}
-  .field input,.field select,.field textarea{min-width:0;font-size:16px}
+  .field input,.field select,.field textarea,.modal .field input,.modal .field select,.modal .field textarea{min-width:0;font-size:16px}
   .search-box input{min-width:0;font-size:16px}
   .page-footer{grid-template-columns:1fr 1fr;gap:6px;font-size:9px}
 }

@@ -1,9 +1,18 @@
-export function transferMetricItems(statusCounts = {}, role = '') {
+export function transferMetricItems(statusCounts = {}, role = '', totalCount) {
   const admin = ['SUPER_ADMIN', 'ADMIN'].includes(role);
   const agent = role === 'AGENT';
+  const allRecords = Number.isFinite(totalCount)
+    ? totalCount
+    : Object.values(statusCounts).reduce((total, count) => total + (Number(count) || 0), 0);
   const inProgress = ['APPROVED', 'ASSIGNED', 'PROCESSING', 'ON_HOLD']
     .reduce((total, status) => total + (statusCounts[status] || 0), 0);
   return [
+    {
+      label: 'All together',
+      value: allRecords,
+      view: 'ALL',
+      tone: 'all'
+    },
     {
       label: admin ? 'Awaiting review' : agent ? 'Ready for you' : 'In progress',
       value: admin

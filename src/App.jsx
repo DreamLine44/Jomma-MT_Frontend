@@ -370,16 +370,21 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     const onConnectError=()=>{
       if(connectionNoticeShown)return;
       connectionNoticeShown=true;
-      notify('Live updates are temporarily unavailable. Use Refresh to check for new activity.');
+      console.warn('Live updates are unavailable; workspace data remains available through manual refresh.');
     };
     const start=async()=>{
-      adapter=await connectRealtime(getAccessToken());
-      if(!active)return;
-      if(!adapter)return;
-      adapter.on('activity',handleActivity);
-      adapter.on('connect',onConnect);
-      adapter.on('connect_error',onConnectError);
-      if(adapter.connected)onConnect();
+      try{
+        adapter=await connectRealtime(getAccessToken());
+        if(!active||!adapter)return;
+        adapter.on('activity',handleActivity);
+        adapter.on('connect',onConnect);
+        adapter.on('connect_error',onConnectError);
+        if(adapter.connected)onConnect();
+      }catch(error){
+        if(active){
+          console.error('Realtime client initialization failed:',error);
+        }
+      }
     };
     start();
     return()=>{
@@ -532,6 +537,7 @@ function Overview({user,data,pagination,isAdmin,isSuperAdmin,isAgent,canReadWall
 function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,setSelected,run,notify,busy=false,receiptsOnly=false,pagination,onPageChange,archiveMode=false,archiveView='archived',setArchiveView}) {
   const { t } = useI18n();
   const [exporting,setExporting]=useState(false);
+  const downloadMenuRef=useRef(null);
   const idempotencyKeyForPayload=useMemo(()=>createPayloadIdempotencyKeyResolver(),[]);
   const approved=user.status==='ACTIVE',admin=approved&&['SUPER_ADMIN','ADMIN'].includes(role),agent=approved&&role==='AGENT';
   const canAction=permission=>role==='SUPER_ADMIN'||(Array.isArray(user?.permissions)&&user.permissions.includes(permission));
@@ -544,7 +550,7 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
       :['PENDING_APPROVAL','APPROVED','ASSIGNED','PROCESSING','ON_HOLD'];
   const priorityRows=rows.filter(row=>priorityStatuses.includes(row.status)).slice(0,3);
   const remainingRows=rows;
-  const viewMetrics=transferMetricItems(statusCounts,role);
+  const viewMetrics=transferMetricItems(statusCounts,role,data.transferStats?.total);
   const action=(kind,row)=>{setSelected(row);setModal(kind)};
   const defaultView=defaultTransferView();
   const updateFilter=(key,value)=>setFilters(previous=>({...previous,[key]:value,...(key==='status'?{view:''}:{}),...(['fromDate','toDate'].includes(key)?{period:'custom'}:{})}));
@@ -555,21 +561,26 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
   };
   const clearFilters=()=>{
     setSearch('');
-    setFilters({status:'',view:defaultView,period:'allTime',fromDate:'',toDate:'',sort:'priority'});
+    setFilters(createTransferFilters());
   };
-  const filtersChanged=Boolean(search.trim())||Boolean(filters.status)||filters.view!==defaultView||filters.period!=='allTime'||filters.fromDate||filters.toDate||filters.sort!=='priority';
-  const downloadRecords=async()=>{
+  const filtersChanged=Boolean(search.trim())||Boolean(filters.status)||filters.view!==defaultView||filters.period!=='allTime'||filters.fromDate||filters.toDate||filters.sort!=='newest';
+  const downloadRecords=async(format)=>{
     setExporting(true);
     try {
       const params=new URLSearchParams();
       addTransferQueryFilters(params,filters,search.trim());
       if(receiptsOnly)params.set('scope','receipts');
-      await download(`/transfers/export?${params.toString()}`);
+      const endpoint=format==='pdf'?'/transfers/export/pdf':'/transfers/export';
+      await download(`${endpoint}?${params.toString()}`);
     } catch(error) {
       notify(error.message);
     } finally {
       setExporting(false);
     }
+  };
+  const chooseDownloadFormat=format=>{
+    if(downloadMenuRef.current)downloadMenuRef.current.open=false;
+    void downloadRecords(format);
   };
   const updateArchive=(transfer,archived)=>run(()=>patch(`/transfers/${transfer._id}/archive`,{archived}),{
     resetPages:['transfers'],
@@ -608,7 +619,13 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
     </div>}
     <div className="toolbar transfer-toolbar">
       <div className="search-box"><Search size={17}/><input aria-label="Search transfers" placeholder={archiveMode?'Search archived or important transfers…':receiptsOnly?'Filter visible receipts…':'Search by reference, sender, recipient or phone…'} value={search} onChange={event=>setSearch(event.target.value)}/></div>
-      <div className="toolbar-right"><span className="result-count" aria-live="polite">{pagination?.total??rows.length} records</span>{!archiveMode&&<Button variant="secondary" size="small" icon={Download} disabled={exporting} onClick={downloadRecords}>{exporting?'Preparing file…':'Download matching records (CSV)'}</Button>}</div>
+      <div className="toolbar-right"><span className="result-count" aria-live="polite">{pagination?.total??rows.length} records</span>{!archiveMode&&<details className="download-options" ref={downloadMenuRef} aria-busy={exporting}>
+        <summary className="btn secondary small" aria-label={t('Download matching records')}><Download size={16}/>{exporting?t('Preparing file…'):t('Download matching records')}<ChevronDown size={15}/></summary>
+        <div className="download-options-list" role="group" aria-label={t('Choose download format')}>
+          <button type="button" disabled={exporting} onClick={()=>chooseDownloadFormat('csv')}><FileText size={16}/><span><b>{t('CSV spreadsheet')}</b><small>{t('All matching records')}</small></span></button>
+          <button type="button" disabled={exporting} onClick={()=>chooseDownloadFormat('pdf')}><FileText size={16}/><span><b>{t('PDF report')}</b><small>{t('Readable report (max 500 records)')}</small></span></button>
+        </div>
+      </details>}</div>
     </div>
     {!archiveMode&&<details className="advanced-transfer-filters">
       <summary>More filters <span>Period, exact status, date range and sorting</span></summary>
