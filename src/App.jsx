@@ -898,7 +898,7 @@ function Rates({data,canWrite,setModal,setSelected,pagination,onPageChange}){
     </tr>}/></section></Localized>;
 }
 export function BusinessProfile({notify}) {
-  const [values,setValues]=useState({businessName:'',businessAddress:'',businessPhone:'',agentAgentChatEnabled:false});
+  const [values,setValues]=useState({businessName:'',businessAddress:'',businessPhone:'',chatEnabled:true});
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
@@ -914,7 +914,7 @@ export function BusinessProfile({notify}) {
         businessName:response.data.businessName,
         businessAddress:response.data.businessAddress||'',
         businessPhone:response.data.businessPhone||'',
-        agentAgentChatEnabled:response.data.agentAgentChatEnabled===true
+        chatEnabled:response.data.chatEnabled!==false
       });
       if(active)setLoadFailed(false);
     }).catch(loadError=>{if(active){setError(loadError.message);setLoadFailed(true);}}).finally(()=>{if(active)setLoading(false);});
@@ -931,7 +931,7 @@ export function BusinessProfile({notify}) {
         businessName:response.data.businessName,
         businessAddress:response.data.businessAddress||'',
         businessPhone:response.data.businessPhone||'',
-        agentAgentChatEnabled:response.data.agentAgentChatEnabled===true
+        chatEnabled:response.data.chatEnabled!==false
       });
       notify('Business profile saved. Receipt branding is now up to date.');
     }catch(saveError){setError(saveError.message);}
@@ -943,7 +943,7 @@ export function BusinessProfile({notify}) {
       <label className="field"><span>Business name</span><input required maxLength={120} value={values.businessName} onChange={event=>change('businessName',event.target.value)}/><small>Displayed as the receipt issuer.</small></label>
       <label className="field"><span>Business address</span><textarea rows={3} maxLength={300} value={values.businessAddress} onChange={event=>change('businessAddress',event.target.value)}/><small>Optional · maximum 300 characters.</small></label>
       <label className="field"><span>Business phone</span><input type="tel" maxLength={30} value={values.businessPhone} onChange={event=>change('businessPhone',event.target.value)} placeholder="+1 555 123 4567"/><small>Optional · include country code when applicable.</small></label>
-      <div className="field"><span>Agent-to-agent chat</span><label className="toggle-row"><input type="checkbox" checked={values.agentAgentChatEnabled} onChange={event=>change('agentAgentChatEnabled',event.target.checked)}/><span>Allow agents to chat with other agents without requiring a shared transaction.</span></label></div>
+      <div className="field"><span>Workspace chat</span><label className="toggle-row"><input type="checkbox" checked={values.chatEnabled} onChange={event=>change('chatEnabled',event.target.checked)}/><span>Allow workspace users to start and use chat conversations. Administrators retain chat access.</span></label></div>
       {error&&<div className="error-box" role="alert"><AlertTriangle size={18}/><span>{error}</span>{loadFailed&&<button type="button" className="text-link" onClick={()=>setReload(value=>value+1)}>Retry</button>}</div>}
       <div className="modal-actions"><Button type="submit" disabled={saving||loading||loadFailed||!values.businessName.trim()}>{saving?'Saving…':'Save business profile'}</Button></div>
     </form>}

@@ -75,7 +75,7 @@ describe('BusinessProfile', () => {
       businessName: 'Jomma Transfers',
       businessAddress: 'Main Street',
       businessPhone: '+220 1234567',
-      agentAgentChatEnabled: false
+      chatEnabled: true
     });
     expect(notify).toHaveBeenCalledWith('Business profile saved. Receipt branding is now up to date.');
   });
