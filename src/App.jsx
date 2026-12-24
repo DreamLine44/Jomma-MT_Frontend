@@ -753,7 +753,15 @@ function Wallets({data,isAgent=false,setModal,setSelected,canAdjust=false,isSupe
   const [toDate,setToDate]=useState('');
   const [sortOrder,setSortOrder]=useState('desc');
   const [downloading,setDownloading]=useState('');
-  const agents=isAgent?[]:(data.summary||[]);
+  const summaryAccounts=isAgent?[]:(data.summary||[]);
+  const agents=summaryAccounts
+    .filter(account=>['AGENT','ADMIN','SUPER_ADMIN'].includes(account.agent?.role))
+    .sort((left,right)=>{
+      const leftOwn=String(left.agent?.id||'')===String(userId);
+      const rightOwn=String(right.agent?.id||'')===String(userId);
+      if(leftOwn!==rightOwn)return leftOwn?-1:1;
+      return String(left.agent?.name||'').localeCompare(String(right.agent?.name||''));
+    });
   const own=data.wallets||[];
   const updatePeriod=value=>{
     setPeriod(value);
@@ -761,11 +769,11 @@ function Wallets({data,isAgent=false,setModal,setSelected,canAdjust=false,isSupe
     setFromDate(range.fromDate);
     setToDate(range.toDate);
   };
-  const downloadStatement=async(agentId,currency)=>{
-    const key=`${agentId}-${currency}`;
+  const downloadStatement=async(agentId,currency,format='csv')=>{
+    const key=`${agentId}-${currency}-${format}`;
     setDownloading(key);
     try {
-      const params=new URLSearchParams({currency,sortOrder});
+      const params=new URLSearchParams({currency,sortOrder,format});
       if(period==='sinceLastFunding') params.set('sinceLastFunding','true');
       else {
         if(fromDate) params.set('fromDate',fromDate);
@@ -792,17 +800,17 @@ function Wallets({data,isAgent=false,setModal,setSelected,canAdjust=false,isSupe
       fundings={data.fundings||[]}
       statementFilters={statementFilters}
       downloadKeyPrefix={userId}
-      onDownload={currency=>downloadStatement(userId,currency)}
+      onDownload={(currency,format)=>downloadStatement(userId,currency,format)}
       downloading={downloading}
     />:<>
       {agents.length>0&&<section className="panel wallet-statement-controls">
         <div className="panel-head"><div><h3>Statement options</h3><p>Choose a period, then download from any wallet card.</p></div></div>
         {statementFilters}
       </section>}
-      {agents.length?agents.map(account=><section className="panel agent-wallet-panel" key={account.agent.id}>
-        <div className="panel-head"><div className="agent-heading"><div className="avatar">{(account.agent.name||'A')[0]}</div><div><h3>{account.agent.name}</h3><p>{account.agent.email} · {account.agent.phone||'No phone provided'}</p></div></div><div className="agent-heading-right"><Badge value={account.agent.status}/>{canAdjust&&(isSuperAdmin||account.agent.status==='ACTIVE')&&<Button size="small" variant="secondary" onClick={()=>{setSelected(account.agent);setModal('adjustment')}}>{String(account.agent.id)===String(userId)?'Adjust my wallet':'Adjust funds'}</Button>}</div></div>
-        <WalletCards wallets={account.wallets||[]} downloadKeyPrefix={account.agent.id} onDownload={currency=>downloadStatement(account.agent.id,currency)} downloading={downloading}/>
-      </section>):<section className="panel"><Empty title="No agent wallets found" text="Agent wallets appear here after an agent account is created."/></section>}
+      {agents.length?agents.map(account=>{const isOwn=String(account.agent.id)===String(userId);return <section className={`panel agent-wallet-panel ${isOwn?'own-admin-wallet':''}`} key={account.agent.id}>
+        <div className="panel-head"><div className="agent-heading"><div className="avatar">{(account.agent.name||'A')[0]}</div><div><span className="account-section-label">{isOwn?'My account wallet':account.agent.role==='AGENT'?'Agent wallet':`${roleLabel(account.agent.role)} wallet`}</span><h3>{account.agent.name}</h3><p>{account.agent.email} · {account.agent.phone||'No phone provided'}</p></div></div><div className="agent-heading-right"><Badge value={account.agent.status}/>{canAdjust&&(isSuperAdmin||account.agent.status==='ACTIVE')&&<Button size="small" variant="secondary" onClick={()=>{setSelected(account.agent);setModal('adjustment')}}>{isOwn?'Adjust my wallet':'Adjust funds'}</Button>}</div></div>
+        <WalletCards wallets={account.wallets||[]} downloadKeyPrefix={account.agent.id} onDownload={(currency,format)=>downloadStatement(account.agent.id,currency,format)} downloading={downloading}/>
+      </section>; }):<section className="panel"><Empty title="No wallets found" text="Wallet accounts appear here after a team account is created."/></section>}
     </>}
   </div></Localized>;
 }
@@ -816,7 +824,8 @@ function AgentWalletDashboard({wallets=[],ledger=[],fundings=[],statementFilters
       <div className="agent-wallet-heading"><div><span>My wallets</span><h2>Wallet overview</h2></div><ShieldCheck size={22}/></div>
       <div className="agent-wallet-currency-list">
         {wallets.map(wallet=>{
-          const busy=downloading===`${downloadKeyPrefix}-${wallet.currency}`;
+          const csvBusy=downloading===`${downloadKeyPrefix}-${wallet.currency}-csv`;
+          const pdfBusy=downloading===`${downloadKeyPrefix}-${wallet.currency}-pdf`;
           return <article className="agent-wallet-card" key={wallet.currency}>
           <div className="agent-wallet-card-top"><span className={`currency-symbol ${String(wallet.currency).toLowerCase()}`}>{wallet.currency==='EUR'?'€':wallet.currency==='GBP'?'£':'D'}</span><b>{wallet.currency}</b></div>
           <span>Available balance</span>
@@ -826,7 +835,10 @@ function AgentWalletDashboard({wallets=[],ledger=[],fundings=[],statementFilters
             <div><span>Paid out</span><b>{money(wallet.paidOutMinor,wallet.currency)}</b></div>
           </div>
           {wallet.pendingDepositMinor>0&&<div className="agent-wallet-pending">Pending funding: {money(wallet.pendingDepositMinor,wallet.currency)}</div>}
-          <Button variant="secondary" size="small" icon={Download} disabled={busy} onClick={()=>onDownload(wallet.currency)}>{busy?'Preparing…':'Download statement'}</Button>
+          <div className="agent-wallet-download-actions">
+            <Button variant="secondary" size="small" icon={Download} disabled={csvBusy||pdfBusy} onClick={()=>onDownload(wallet.currency,'csv')}>{csvBusy?'Preparing…':'CSV'}</Button>
+            <Button variant="secondary" size="small" icon={Download} disabled={csvBusy||pdfBusy} onClick={()=>onDownload(wallet.currency,'pdf')}>{pdfBusy?'Preparing…':'PDF'}</Button>
+          </div>
         </article>})}
       </div>
     </section>
@@ -857,7 +869,20 @@ function AgentWalletDashboard({wallets=[],ledger=[],fundings=[],statementFilters
     </section>
   </></Localized>;
 }
-function WalletCards({wallets=[],downloadKeyPrefix='',onDownload,downloading=''}){return <Localized><div className="wallet-card-grid">{wallets.map(wallet=>{const busy=downloading===`${downloadKeyPrefix}-${wallet.currency}`;return <div className="wallet-balance-card" key={wallet.currency}><div className="wallet-card-top"><span className={`currency-symbol ${String(wallet.currency).toLowerCase()}`}>{wallet.currency==='EUR'?'€':wallet.currency==='GBP'?'£':'D'}</span><b>{wallet.currency} wallet</b><span className="wallet-dots">•••</span></div><div className="wallet-amount">{money(wallet.availableMinor,wallet.currency)}</div><small>AVAILABLE BALANCE</small><div className="wallet-breakdown"><div><span>Reserved</span><b>{money(wallet.reservedMinor,wallet.currency)}</b></div><div><span>Paid out</span><b>{money(wallet.paidOutMinor,wallet.currency)}</b></div><div><span>Pending funding</span><b>{money(wallet.pendingDepositMinor,wallet.currency)}</b></div></div>{wallet.disputedFundingCount>0&&<div className="wallet-warning"><AlertTriangle size={13}/>{wallet.disputedFundingCount} disputed funding record(s)</div>}<div className="wallet-statement-action"><Button variant="secondary" size="small" icon={Download} disabled={busy} onClick={()=>onDownload(wallet.currency)}>{busy?'Preparing file…':'Download statement (CSV)'}</Button></div></div>})}</div></Localized>;}
+function WalletCards({wallets=[],downloadKeyPrefix='',onDownload,downloading=''}){return <Localized><div className="wallet-card-grid">{wallets.map(wallet=>{
+  const csvBusy=downloading===`${downloadKeyPrefix}-${wallet.currency}-csv`;
+  const pdfBusy=downloading===`${downloadKeyPrefix}-${wallet.currency}-pdf`;
+  return <div className="wallet-balance-card" key={wallet.currency}>
+    <div className="wallet-card-top"><span className={`currency-symbol ${String(wallet.currency).toLowerCase()}`}>{wallet.currency==='EUR'?'€':wallet.currency==='GBP'?'£':'D'}</span><b>{wallet.currency} wallet</b></div>
+    <div className="wallet-amount">{money(wallet.availableMinor,wallet.currency)}</div><small>AVAILABLE BALANCE</small>
+    <div className="wallet-breakdown"><div><span>Reserved</span><b>{money(wallet.reservedMinor,wallet.currency)}</b></div><div><span>Paid out</span><b>{money(wallet.paidOutMinor,wallet.currency)}</b></div><div><span>Pending funding</span><b>{money(wallet.pendingDepositMinor,wallet.currency)}</b></div></div>
+    {wallet.disputedFundingCount>0&&<div className="wallet-warning"><AlertTriangle size={13}/>{wallet.disputedFundingCount} disputed funding record(s)</div>}
+    <div className="wallet-statement-actions">
+      <Button variant="secondary" size="small" icon={Download} disabled={csvBusy||pdfBusy} onClick={()=>onDownload(wallet.currency,'csv')}>{csvBusy?'Preparing…':'CSV'}</Button>
+      <Button variant="secondary" size="small" icon={Download} disabled={csvBusy||pdfBusy} onClick={()=>onDownload(wallet.currency,'pdf')}>{pdfBusy?'Preparing…':'PDF'}</Button>
+    </div>
+  </div>;
+})}</div></Localized>;}
 function Funding({data,role,user,accountApproved,canFund,canAdjust,setModal,setSelected,run,pagination,onPageChange,busy=false}){const admin=['SUPER_ADMIN','ADMIN'].includes(role);const rows=data.fundings||[];return <Localized><section className="panel"><div className="panel-head"><div><h3>Wallet funding records</h3><p>Agent funding remains pending until the receiving agent confirms it. To credit your own administrator wallet, use the audited wallet adjustment.</p></div><div className="row-actions">{admin&&canAdjust&&<Button size="small" variant="secondary" icon={HandCoins} onClick={()=>{setSelected({id:user.id,name:user.name,email:user.email,status:user.status});setModal('adjustment')}}>Add funds to my wallet</Button>}{admin&&canFund&&<Button size="small" icon={Plus} onClick={()=>setModal('funding')}>Record agent funding</Button>}</div></div><Table columns={['REFERENCE','AGENT','AMOUNT','STATUS','CREATED','ACTIONS']} rows={rows} pagination={pagination} onPageChange={onPageChange} empty={{title:'No funding records',text:'Funding records will appear here when created.'}} renderRow={f=><tr key={f._id}><td><b className="ref">{f.reference}</b><small className="block">{shortId(f._id)}</small></td><td><div className="primary-cell">{f.agent?.name||'Your wallet'}</div><small>{f.createdBy?.name?'Recorded by '+f.createdBy.name:''}</small></td><td><b>{money(f.amountMinor,f.currency)}</b><small className="block">{f.currency}</small></td><td><Badge value={f.status}/></td><td>{date(f.createdAt)}</td><td><div className="row-actions">{accountApproved&&!admin&&f.status==='PENDING_CONFIRMATION'&&<><button className="mini-action success" title="Confirm funding" disabled={busy} onClick={()=>run(()=>post(`/wallets/fundings/${f._id}/confirm`))}><Check size={15}/></button><button className="mini-action danger" title="Dispute funding" disabled={busy} onClick={()=>{setSelected(f);setModal('dispute-funding')}}><AlertTriangle size={15}/></button></>}{admin&&canFund&&f.status==='DISPUTED'&&<button className="mini-action" title="Resolve dispute" disabled={busy} onClick={()=>{setSelected(f);setModal('resolve-funding')}}><Eye size={15}/></button>}{admin&&canFund&&['PENDING_CONFIRMATION','DISPUTED'].includes(f.status)&&<button className="mini-action danger" title="Cancel funding" disabled={busy} onClick={()=>{setSelected(f);setModal('cancel-funding')}}><Ban size={15}/></button>}</div></td></tr>}/></section></Localized>}
 function Payments({data,isAgent,notify,pagination,onPageChange}) {
   const rows=data.payments||[];
@@ -1063,8 +1088,7 @@ export function Chats({user,notify,onUnreadCountChange}) {
     const [conversationResponse,contactResponse]=await Promise.all([get('/chat/conversations'),get('/chat/contacts')]);
     setConversations(conversationResponse.data||[]);
     setContacts(contactResponse.data||[]);
-    const unread=(conversationResponse.data||[]).reduce((total,row)=>total+(Number(row.unreadCount)||0),0);
-    onUnreadCountChange(unread);
+    onUnreadCountChange((conversationResponse.data||[]).reduce((total,row)=>total+(Number(row.unreadCount)||0),0));
   },[onUnreadCountChange]);
   const loadMessages=useCallback(async(conversationId)=>{
     if(!conversationId)return;
@@ -1074,77 +1098,73 @@ export function Chats({user,notify,onUnreadCountChange}) {
   },[]);
   useEffect(()=>{
     let active=true;
-    (async()=>{
-      try{await loadConversations();}
-      catch(error){if(active)notify(error.message);}
-      finally{if(active)setLoading(false);}
-    })();
+    (async()=>{try{await loadConversations();}catch(error){if(active)notify(error.message);}finally{if(active)setLoading(false);}})();
     const timer=window.setInterval(()=>{void loadConversations();if(activeId)void loadMessages(activeId);},5000);
     const realtimeRefresh=event=>{
       if(event.detail?.keys?.some(key=>['chats','chatUnreadCount','notifications'].includes(key))){
-        void loadConversations();
-        if(activeId)void loadMessages(activeId);
+        void loadConversations();if(activeId)void loadMessages(activeId);
       }
     };
     window.addEventListener('jm:realtime-activity',realtimeRefresh);
     return()=>{active=false;window.clearInterval(timer);window.removeEventListener('jm:realtime-activity',realtimeRefresh);};
   },[loadConversations,loadMessages,activeId,notify]);
   useEffect(()=>{if(activeId)void loadMessages(activeId);},[activeId,loadMessages]);
-  useEffect(()=>{messagesRef.current?.scrollTo({top:messagesRef.current.scrollHeight,behavior:'smooth'});},[messages]);
+  useEffect(()=>{const node=messagesRef.current;if(node)node.scrollTop=node.scrollHeight;},[messages]);
   const openContact=async contact=>{
-    try{
-      const response=await post(`/chat/conversations/${contact._id}`,{});
-      setActiveId(response.data._id);
-      await loadConversations();
-    }catch(error){notify(error.message);}
+    try{const response=await post(`/chat/conversations/${contact._id}`,{});setActiveId(response.data._id);await loadConversations();}
+    catch(error){notify(error.message);}
   };
   const send=async event=>{
     event.preventDefault();
     if(!activeId||!body.trim())return;
     setSending(true);
-    try{
-      await post(`/chat/conversations/${activeId}/messages`,{body:body.trim()});
-      setBody('');
-      await Promise.all([loadMessages(activeId),loadConversations()]);
-    }catch(error){notify(error.message);}
+    try{await post(`/chat/conversations/${activeId}/messages`,{body:body.trim()});setBody('');await Promise.all([loadMessages(activeId),loadConversations()]);}
+    catch(error){notify(error.message);}
     finally{setSending(false);}
   };
-  const activeConversation=conversations.find(row=>row._id===activeId);
-  const activeParticipant=activeConversation?.participants?.find(participant=>participant._id!==user.id);
-  return <Localized><section className="chat-layout panel">
+  const activeConversation=conversations.find(row=>String(row._id)==String(activeId));
+  const activeParticipant=activeConversation?.participants?.find(participant=>String(participant._id)!==String(user.id));
+  const existingIds=new Set(conversations.flatMap(conversation=>conversation.participants?.map(participant=>String(participant._id))||[]));
+  const availableContacts=contacts.filter(contact=>!existingIds.has(String(contact._id)));
+  return <Localized><section className={`chat-layout ${activeId?'has-conversation':''}`} aria-label="Workspace chat">
     <aside className="chat-sidebar">
-      <div className="panel-head"><div><h3>Messages</h3><p>Workspace conversations</p></div></div>
+      <div className="chat-sidebar-header"><div><h3>Messages</h3><p>{conversations.length} conversations</p></div></div>
       <div className="chat-contact-list">
-        {conversations.length>0&&<div className="chat-list-caption">Recent conversations</div>}
         {conversations.map(conversation=>{
           const participant=conversation.participants?.find(person=>String(person._id)!==String(user.id));
-          return <button type="button" key={conversation._id} className={`chat-contact ${activeId===conversation._id?'active':''}`} onClick={()=>setActiveId(conversation._id)}>
-            <span className="avatar">{String(participant?.name||'U').slice(0,1).toUpperCase()}</span>
-            <span><b>{participant?.name||'Conversation'}</b><small>{conversation.lastMessage||roleLabel(participant?.role)}</small></span>
-            {conversation.unreadCount>0&&<em>{conversation.unreadCount}</em>}
+          if(!participant)return null;
+          return <button type="button" key={conversation._id} className={`chat-contact ${String(activeId)==String(conversation._id)?'active':''}`} onClick={()=>setActiveId(conversation._id)}>
+            <span className="chat-avatar">{String(participant.name||'U').slice(0,1).toUpperCase()}</span>
+            <span className="chat-contact-copy"><b>{participant.name}</b><small>{conversation.lastMessage||roleLabel(participant.role)}</small></span>
+            {conversation.unreadCount>0&&<em className="chat-unread">{conversation.unreadCount}</em>}
           </button>;
         })}
-        {contacts.length>0&&<div className="chat-list-caption">Available contacts</div>}
-        {contacts.map(contact=>{
-          const existing=conversations.find(conversation=>conversation.participants?.some(participant=>String(participant._id)===String(contact._id)));
-          if(existing)return null;
-          return <button type="button" key={contact._id} className="chat-contact" onClick={()=>openContact(contact)}>
-            <span className="avatar">{String(contact.name||'U').slice(0,1).toUpperCase()}</span>
-            <span><b>{contact.name}</b><small>{roleLabel(contact.role)}</small></span>
-            {existing?.unreadCount>0&&<em>{existing.unreadCount}</em>}
-          </button>;
-        })}
-        {!loading&&!contacts.length&&<div className="chat-empty-small">No eligible chat contacts.</div>}
+        {availableContacts.length>0&&<div className="chat-list-caption">Start a conversation</div>}
+        {availableContacts.map(contact=><button type="button" key={contact._id} className="chat-contact" onClick={()=>openContact(contact)}>
+          <span className="chat-avatar contact">{String(contact.name||'U').slice(0,1).toUpperCase()}</span>
+          <span className="chat-contact-copy"><b>{contact.name}</b><small>{roleLabel(contact.role)}</small></span>
+        </button>)}
+        {!loading&&!conversations.length&&!availableContacts.length&&<div className="chat-empty-small">No chat contacts available.</div>}
       </div>
     </aside>
-    <div className="chat-thread">
-      {activeId?<><div className="chat-thread-head"><div className="avatar">{(activeParticipant?.name||'User').slice(0,1).toUpperCase()}</div><div><b>{activeParticipant?.name||'Conversation'}</b><small>{activeParticipant?.role?roleLabel(activeParticipant.role):''}</small></div></div>
+    <div className={`chat-thread ${activeId?'has-conversation':''}`}>
+      {activeId&&activeParticipant?<>
+        <header className="chat-thread-header"><button type="button" className="chat-mobile-back" aria-label="Back to conversations" onClick={()=>setActiveId('')}><ChevronLeft size={20}/></button><span className="chat-avatar large">{String(activeParticipant.name||'U').slice(0,1).toUpperCase()}</span><div><b>{activeParticipant.name}</b><small>{roleLabel(activeParticipant.role)}</small></div></header>
         <div className="chat-messages" ref={messagesRef}>
-          {messages.map(message=><div key={message._id} className={`chat-message ${String(message.sender?._id||message.sender)===String(user.id)?'mine':''}`}><div>{message.body}</div><small>{message.createdAt?new Date(message.createdAt).toLocaleString(getLocale(),{hour:'2-digit',minute:'2-digit'}):''}</small></div>)}
-          {!messages.length&&<div className="chat-empty-thread">No messages yet. Start the conversation.</div>}
+          {messages.length?messages.map((message,index)=>{
+            const senderId=String(message.sender?._id||message.sender||'');
+            const mine=senderId===String(user.id);
+            const previous=messages[index-1];
+            const previousSender=String(previous?.sender?._id||previous?.sender||'');
+            const grouped=previous&&previousSender===senderId;
+            return <div key={message._id} className={`chat-message-row ${mine?'mine':'theirs'} ${grouped?'grouped':''}`}>
+              {!mine&&!grouped&&<span className="chat-avatar bubble-avatar">{String(activeParticipant.name||'U').slice(0,1).toUpperCase()}</span>}
+              <div className="chat-message-stack"><div className="chat-bubble">{message.body}</div><time>{message.createdAt?new Date(message.createdAt).toLocaleTimeString(getLocale(),{hour:'2-digit',minute:'2-digit'}):''}</time></div>
+            </div>;
+          }):<div className="chat-empty-thread"><MessageCircle size={30}/><b>No messages yet</b><p>Send a message to start this conversation.</p></div>}
         </div>
-        <form className="chat-compose" onSubmit={send}><input aria-label="Message" value={body} maxLength={4000} onChange={event=>setBody(event.target.value)} placeholder="Write a message…"/><Button type="submit" disabled={sending||!body.trim()}>{sending?'Sending…':'Send'}</Button></form>
-      </>:<div className="chat-empty-thread"><MessageCircle size={32}/><b>Select a contact</b><p>Choose an eligible workspace member to start chatting.</p></div>}
+        <form className="chat-compose" onSubmit={send}><textarea aria-label="Message" rows={1} value={body} maxLength={4000} onChange={event=>setBody(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(body.trim()){event.currentTarget.form?.requestSubmit();}}}} placeholder="Write a message…"/><Button type="submit" disabled={sending||!body.trim()}>{sending?'Sending…':'Send'}</Button></form>
+      </>:<div className="chat-empty-thread"><div className="chat-empty-icon"><MessageCircle size={30}/></div><b>Select a conversation</b><p>Choose someone from the list or start a new conversation.</p></div>}
     </div>
   </section></Localized>;
 }
