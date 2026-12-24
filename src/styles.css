@@ -1601,7 +1601,7 @@ body{background:var(--canvas);color:var(--text-strong)}
     z-index:30;
     height:68px;
     display:grid;
-    grid-template-columns:repeat(4,minmax(0,1fr));
+    grid-template-columns:repeat(5,minmax(0,1fr));
     align-items:stretch;
     padding:6px;
     border:1px solid rgba(214,224,238,.95);

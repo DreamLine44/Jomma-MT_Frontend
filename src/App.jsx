@@ -476,30 +476,34 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     if(filterQuery!==previous.filterQuery&&['SUPER_ADMIN','ADMIN','AGENT','CUSTOMER'].includes(role))changedKeys.push('transfers',...(isCustomer?['receipts']:[]));
     if(JSON.stringify(transferFilters)!==JSON.stringify(previous.transferFilters))changedKeys.push('transfers',...(isCustomer?['receipts']:[]));
     previousQueryState.current={pageNumbers,filterQuery,transferFilters};
-    const authorizedKeys=new Set(isAdmin?['notifications','fundings','summary','transfers','payments','users','pendingUsers','activeAgents','rates','ledger','audit','transferStats']:isAgent?['notifications','fundings','pendingFundingCount','transfers','transferStats','wallets','payments','ledger']:isCustomer?['notifications','transfers','receipts','transferStats']:[]);
+    const authorizedKeys=new Set(isAdmin?['notifications','fundings','summary','wallets','transfers','payments','users','pendingUsers','activeAgents','rates','ledger','audit','transferStats']:isAgent?['notifications','fundings','pendingFundingCount','transfers','transferStats','wallets','payments','ledger']:isCustomer?['notifications','transfers','receipts','transferStats']:[]);
     const keys=[...new Set(changedKeys)].filter(key=>authorizedKeys.has(key));
     if(keys.length)refresh({keys});
   },[pageNumbers,filterQuery,transferFilters,role,isAdmin,isAgent,isCustomer,refresh]);
   const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.',throwOnError=false}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}const keys=refreshKeysForPage(page);if(keys.length)await refresh({fresh:true,keys});setModal('');setSelected(null);notify(successMessage);return result;}catch(e){const detail=e.requestId?`${e.message} Request ID: ${e.requestId}`:e.message;notify(detail);if(throwOnError)throw e;return null;}finally{setBusy(false);}};
   const canReadTransferArchive=!isAdmin||can('TRANSFERS_READ');
+  const hasWalletAccess=isSuper||can('WALLETS_READ');
   const nav=isApproved?[
     {group:'WORKSPACE',items:[
       ['Overview',LayoutDashboard],
-      ...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(can('WALLETS_READ')?[['Wallets',Wallet],['Funding',HandCoins]]:[])])
+      ...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(hasWalletAccess?[['Wallets',Wallet],['Funding',HandCoins]]:[])])
     ]},
     ...(isAdmin?[{group:'MANAGEMENT',items:[...(can('USERS_READ')?[['Team & Access',Users]]:[]),...(can('RATES_READ')?[['Exchange Rates',Coins]]:[]),...(can('BUSINESS_SETTINGS_WRITE')?[['Business Profile',Building2]]:[]),...(can('LEDGER_READ')?[['Ledger',ClipboardList]]:[]),...(can('AUDIT_READ')?[['History',ShieldCheck]]:[])]}]:[]),
     {group:'PERSONAL',items:[...(canReadTransferArchive?[['Archive',ArchiveIcon]]:[]),['Notifications',Bell],['Account Security',ShieldCheck]]}
   ]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
   const allowedPages=nav.flatMap(g=>g.items.map(i=>i[0]));const activePage=isApproved?(allowedPages.includes(page)?page:'Overview'):'Account Security';
   const unread=(data.notificationUnreadCount||0)+chatUnreadCount;
-  const mobilePrimaryPage=isCustomer||isAgent||can('TRANSFERS_READ')?'Transfers':can('WALLETS_READ')?'Wallets':'Overview';
-  const mobilePrimaryIcon=mobilePrimaryPage==='Transfers'?ArrowLeftRight:mobilePrimaryPage==='Wallets'?Wallet:LayoutDashboard;
-  const mobilePrimaryItems=[
-    ['Overview',LayoutDashboard],
-    [mobilePrimaryPage,mobilePrimaryIcon],
-    ['Notifications',Bell],
-    ['More',Menu]
-  ];
+  const mobilePrimaryItems=isAgent
+    ? [['Overview',LayoutDashboard],['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Notifications',Bell],['More',Menu]]
+    : isCustomer
+      ? [['Overview',LayoutDashboard],['Transfers',ArrowLeftRight],['My Receipts',FileText],['Notifications',Bell],['More',Menu]]
+      : [
+        ['Overview',LayoutDashboard],
+        ...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight]]:[]),
+        ...(hasWalletAccess?[['Wallets',Wallet]]:[]),
+        ['Notifications',Bell],
+        ['More',Menu]
+      ];
   const refreshWorkspace=async()=>{
     setRefreshKey(key=>key+1);
     try{
