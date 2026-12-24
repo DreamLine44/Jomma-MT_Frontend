@@ -1546,6 +1546,9 @@ body{background:var(--canvas);color:var(--text-strong)}
 .auth-layout .auth-reset-link{font-size:14px}
 .auth-layout .auth-foot,.auth-shell .auth-bottom{font-size:12px}
 /* Chat workspace */
+.notification-tabs{display:flex;gap:8px;margin-bottom:14px;border-bottom:1px solid var(--border,#dfe5ec)}
+.notification-tabs button{display:flex;align-items:center;gap:7px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted,#687386);padding:10px 12px;cursor:pointer;font-weight:700}
+.notification-tabs button.active{color:var(--primary,#276b59);border-bottom-color:var(--primary,#276b59)}
 .chat-layout{display:grid;grid-template-columns:minmax(220px,280px) 1fr;min-height:620px;padding:0!important;overflow:hidden}
 .chat-sidebar{border-right:1px solid var(--border,#dfe5ec);background:var(--surface-soft,#f8fafc)}
 .chat-sidebar .panel-head{padding:18px;border-bottom:1px solid var(--border,#dfe5ec)}

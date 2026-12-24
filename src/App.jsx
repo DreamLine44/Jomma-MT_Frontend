@@ -488,10 +488,10 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       ...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(can('WALLETS_READ')?[['Wallets',Wallet],['Funding',HandCoins]]:[])])
     ]},
     ...(isAdmin?[{group:'MANAGEMENT',items:[...(can('USERS_READ')?[['Team & Access',Users]]:[]),...(can('RATES_READ')?[['Exchange Rates',Coins]]:[]),...(can('BUSINESS_SETTINGS_WRITE')?[['Business Profile',Building2]]:[]),...(can('LEDGER_READ')?[['Ledger',ClipboardList]]:[]),...(can('AUDIT_READ')?[['History',ShieldCheck]]:[])]}]:[]),
-    {group:'PERSONAL',items:[...(canReadTransferArchive?[['Archive',ArchiveIcon]]:[]),['Chats',MessageCircle],['Notifications',Bell],['Account Security',ShieldCheck]]}
+    {group:'PERSONAL',items:[...(canReadTransferArchive?[['Archive',ArchiveIcon]]:[]),['Notifications',Bell],['Account Security',ShieldCheck]]}
   ]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
   const allowedPages=nav.flatMap(g=>g.items.map(i=>i[0]));const activePage=isApproved?(allowedPages.includes(page)?page:'Overview'):'Account Security';
-  const unread=data.notificationUnreadCount||0;
+  const unread=(data.notificationUnreadCount||0)+chatUnreadCount;
   const refreshWorkspace=async()=>{
     setRefreshKey(key=>key+1);
     try{
@@ -506,7 +506,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     <aside className={`sidebar ${mobileOpen?'open':''} ${sidebarCollapsed?'collapsed':''}`}>
       <div className="side-brand"><button type="button" className="side-brand-home" aria-label={t(isApproved?'Go to Overview':'Go to Account Security')} onClick={()=>{setPage(isApproved?'Overview':'Account Security');setMobileOpen(false);setProfileMenuOpen(false);setSupportMenuOpen(false);}}><img className="brand-logo side-brand-wordmark" src="/jt-transfer-wordmark.png" alt="" aria-hidden="true"/><img className="brand-logo side-brand-mark" src="/jt-transfer-mark.png" alt="" aria-hidden="true"/></button><button className="sidebar-collapse-toggle icon-btn" aria-label={sidebarCollapsed?t('Expand navigation'):t('Collapse navigation')} aria-expanded={!sidebarCollapsed} onClick={()=>setSidebarCollapsed(collapsed=>!collapsed)}>{sidebarCollapsed?<ChevronRight size={19}/>:<ChevronLeft size={19}/>}</button><button className="mobile-close icon-btn" aria-label={t('Close navigation')} onClick={()=>setMobileOpen(false)}><X/></button></div>
       <div className="workspace-label"><span className="workspace-dot"/> OPERATIONS WORKSPACE</div>
-      <nav aria-label={t('Workspace navigation')}>{nav.map(group=><div className="nav-group" key={group.group}><div className="nav-caption">{group.group}</div>{group.items.map(([label,IconComp])=><button key={label} title={sidebarCollapsed?t(label):undefined} aria-current={activePage===label?'page':undefined} className={`nav-item ${activePage===label?'active':''}`} onClick={()=>{if(label==='Team & Access')setTeamView('all');setPage(label);setMobileOpen(false);}}><Icon icon={IconComp}/><span>{label}</span>{((label==='Notifications'&&unread>0)||(label==='Chats'&&chatUnreadCount>0))&&<em>{label==='Notifications'?unread:chatUnreadCount}</em>}</button>)}</div>)}</nav>
+      <nav aria-label={t('Workspace navigation')}>{nav.map(group=><div className="nav-group" key={group.group}><div className="nav-caption">{group.group}</div>{group.items.map(([label,IconComp])=><button key={label} title={sidebarCollapsed?t(label):undefined} aria-current={activePage===label?'page':undefined} className={`nav-item ${activePage===label?'active':''}`} onClick={()=>{if(label==='Team & Access')setTeamView('all');setPage(label);setMobileOpen(false);}}><Icon icon={IconComp}/><span>{label}</span>{label==='Notifications'&&unread>0&&<em>{unread}</em>}</button>)}</div>)}</nav>
       <div className="sidebar-bottom"><div className="side-user"><div className="avatar">{(user.name||'U').slice(0,1).toUpperCase()}</div><div className="side-user-meta"><b>{user.name}</b><small>{roleLabel(role)}</small></div><button className="icon-btn logout-icon" title="Sign out" onClick={onLogout}><LogOut size={17}/></button></div></div>
     </aside>
     {mobileOpen&&<div className="mobile-scrim" onClick={()=>setMobileOpen(false)}/>}
@@ -528,8 +528,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
         {activePage==='Business Profile'&&<BusinessProfile notify={notify}/>}
         {activePage==='Ledger'&&<Ledger data={data} pagination={pagination.ledger} onPageChange={next=>changePage('ledger',next)}/>}
         {activePage==='History'&&<History data={data} pagination={pagination.audit} onPageChange={next=>changePage('audit',next)} resourceType={historyResourceType} setResourceType={changeHistoryResourceType} resourceId={historyResourceId} setResourceId={changeHistoryResourceId}/>}
-        {activePage==='Notifications'&&<Notifications data={data} run={run} pagination={pagination.notifications} onPageChange={next=>changePage('notifications',next)}/>}
-        {activePage==='Chats'&&<Chats user={user} notify={notify} onUnreadCountChange={setChatUnreadCount}/>}
+        {activePage==='Notifications'&&<Notifications user={user} data={data} run={run} notify={notify} onUnreadCountChange={setChatUnreadCount} pagination={pagination.notifications} onPageChange={next=>changePage('notifications',next)}/>}
         {activePage==='Account Security'&&<ChangePassword user={user} onChanged={onPasswordChanged} onProfileUpdated={profile=>{onUserUpdate(profile);sessionStorage.setItem('jm_user',JSON.stringify(profile));}} onLogout={onLogout}/>}
       </>}
       <footer className="page-footer"><span>© {new Date().getFullYear()} JT Transfer</span><span>Created by Alhassan Trawally</span><span>Version 1.0.0</span></footer>
@@ -1067,23 +1066,30 @@ export function Chats({user,notify,onUnreadCountChange}) {
     </div>
   </section></Localized>;
 }
-function Notifications({data,run,pagination,onPageChange}){
+function Notifications({user,data,run,notify,onUnreadCountChange,pagination,onPageChange}){
+  const [tab,setTab]=useState('notifications');
   const rows=data.notifications||[];
   const page=Number(pagination?.page)||1;
   const limit=Number(pagination?.limit)||25;
   const pages=Math.max(1,Math.ceil((Number(pagination?.total)||0)/limit));
-  return <Localized><section className="panel">
-    <div className="panel-head"><div><h3>Recent notifications</h3><p>Important updates related to your transfers and wallet activity.</p></div></div>
-    <div className="notification-list">{rows.length?rows.map(n=><div className={`notification-row ${!n.readAt?'unread':''}`} key={n._id}>
-      <div className="notification-icon"><Bell size={17}/></div>
-      <div className="notification-content"><b>{n.title}</b><p>{n.message}</p><small>{date(n.createdAt)}</small></div>
-      {!n.readAt&&<Button variant="secondary" size="small" onClick={()=>run(()=>patch(`/notifications/${n._id}/read`))}>Mark read</Button>}
-    </div>):<Empty title="You're all caught up" text="New notifications will appear here."/>}</div>
-    {pagination?.total>limit&&<div className="pagination-bar">
-      <span>Showing {(page-1)*limit+1}–{Math.min(page*limit,pagination.total)} of {pagination.total}</span>
-      <div><Button variant="secondary" size="small" disabled={page<=1} onClick={()=>onPageChange(page-1)}>Previous</Button><span>Page {page} of {pages}</span><Button variant="secondary" size="small" disabled={page>=pages} onClick={()=>onPageChange(page+1)}>Next</Button></div>
-    </div>}
-  </section></Localized>;
+  return <Localized><>
+    <div className="notification-tabs" role="tablist" aria-label="Notifications and chats">
+      <button type="button" role="tab" aria-selected={tab==='notifications'} className={tab==='notifications'?'active':''} onClick={()=>setTab('notifications')}><Bell size={17}/>Notifications</button>
+      <button type="button" role="tab" aria-selected={tab==='chats'} className={tab==='chats'?'active':''} onClick={()=>setTab('chats')}><MessageCircle size={17}/>Chats</button>
+    </div>
+    {tab==='notifications'?<section className="panel">
+      <div className="panel-head"><div><h3>Recent notifications</h3><p>Important updates related to your transfers and wallet activity.</p></div></div>
+      <div className="notification-list">{rows.length?rows.map(n=><div className={`notification-row ${!n.readAt?'unread':''}`} key={n._id}>
+        <div className="notification-icon"><Bell size={17}/></div>
+        <div className="notification-content"><b>{n.title}</b><p>{n.message}</p><small>{date(n.createdAt)}</small></div>
+        {!n.readAt&&<Button variant="secondary" size="small" onClick={()=>run(()=>patch(`/notifications/${n._id}/read`))}>Mark read</Button>}
+      </div>):<Empty title="You're all caught up" text="New notifications will appear here."/>}</div>
+      {pagination?.total>limit&&<div className="pagination-bar">
+        <span>Showing {(page-1)*limit+1}–{Math.min(page*limit,pagination.total)} of {pagination.total}</span>
+        <div><Button variant="secondary" size="small" disabled={page<=1} onClick={()=>onPageChange(page-1)}>Previous</Button><span>Page {page} of {pages}</span><Button variant="secondary" size="small" disabled={page>=pages} onClick={()=>onPageChange(page+1)}>Next</Button></div>
+      </div>}
+    </section>:<Chats user={user} notify={notify} onUnreadCountChange={onUnreadCountChange}/>}
+  </></Localized>;
 }
 function ChangePassword({user,onChanged,onProfileUpdated,onLogout}) {
   const [name,setName]=useState(user.name||'');
