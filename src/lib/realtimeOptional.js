@@ -43,6 +43,11 @@ export function createRealtimeActivityHandler(onKeys) {
   return payload => {
     const activity = normalizeRealtimeActivity(payload);
     if (!activity) return;
+    const isChatActivity = activity.keys.some(key => key === 'chats' || key === 'chatUnreadCount');
+    if (isChatActivity) {
+      onKeys(activity.keys);
+      return;
+    }
     const signature = `${activity.event}:${activity.resourceType || ''}:${activity.resourceId || ''}:${activity.keys.join(',')}`;
     const now = Date.now();
     if (signature === lastSignature && now - lastAt < 750) return;

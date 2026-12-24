@@ -281,4 +281,19 @@ export async function download(path) {
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+export async function viewPdf(path) {
+  const viewer = window.open('', '_blank');
+  if (!viewer) throw new ApiError('The browser blocked the receipt window. Allow popups and try again.', {
+    code: 'POPUP_BLOCKED'
+  });
+  try {
+    const result = await api(path);
+    const url = URL.createObjectURL(result.blob);
+    viewer.location.href = url;
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    viewer.close();
+    throw error;
+  }
+}
 export const apiOrigin = API_BASE;

@@ -37,4 +37,12 @@ describe('realtime optional adapter', () => {
       keys: ['fundings', 'pendingFundingCount', 'wallets', 'summary', 'ledger', 'audit']
     }).keys).toEqual(['fundings', 'pendingFundingCount', 'wallets', 'summary', 'ledger', 'audit']);
   });
+
+  it('does not suppress rapid chat activity events', () => {
+    const refresh = vi.fn();
+    const handler = createRealtimeActivityHandler(refresh);
+    handler({ event: 'chat-message', keys: ['chats', 'notifications'], resourceId: 'conversation-1' });
+    handler({ event: 'chat-message', keys: ['chats', 'notifications'], resourceId: 'conversation-1' });
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
 });

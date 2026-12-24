@@ -4,9 +4,9 @@ import {
   ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Coins, Download, FileText, HandCoins,
   LayoutDashboard, LogOut, Menu, MoreHorizontal, Pencil, Plus, Search, ShieldCheck,
   SlidersHorizontal, Users, Wallet, X, RefreshCw, AlertTriangle, CheckCircle2, Copy, Mail, Building2,
-  Clock3, Ban, Eye, Star
+  Clock3, Ban, Eye, Star, MessageCircle
 } from 'lucide-react';
-import { api, get, post, patch, put, download, saveSession, clearSession, cachedUser, createPayloadIdempotencyKeyResolver, isSecureApiTransport, getAccessToken } from './lib/api';
+import { api, get, post, patch, put, download, viewPdf, saveSession, clearSession, cachedUser, createPayloadIdempotencyKeyResolver, isSecureApiTransport, getAccessToken } from './lib/api';
 import { getLocale, LanguageToggle, Localized, useI18n } from './lib/i18n.jsx';
 import { initialPasswordPolicyError, passwordPolicyError } from './lib/passwordPolicy';
 import { activeAgentOptions } from './lib/agentOptions';
@@ -230,6 +230,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
   const supportMenuRef=useRef(null);
   const [createdInvitation,setCreatedInvitation]=useState(null);
   const [loading,setLoading]=useState(true); const [pendingKeys,setPendingKeys]=useState(new Set()); const [loadErrors,setLoadErrors]=useState([]); const [search,setSearch]=useState(''); const [filterQuery,setFilterQuery]=useState(''); const [modal,setModal]=useState(''); const [selected,setSelected]=useState(null); const [refreshKey,setRefreshKey]=useState(0); const [busy,setBusy]=useState(false); const requestSequence=useRef(new Map()); const fullRefreshSequence=useRef(0);
+  const [chatUnreadCount,setChatUnreadCount]=useState(0);
   const pageNumbersRef=useRef(pageNumbers); pageNumbersRef.current=pageNumbers;
   const filterQueryRef=useRef(filterQuery); filterQueryRef.current=filterQuery;
   const transferFiltersRef=useRef(transferFilters); transferFiltersRef.current=transferFilters;
@@ -361,7 +362,10 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     let active=true;
     let adapter=null;
     let connectionNoticeShown=false;
-    const handleActivity=createRealtimeActivityHandler(keys=>refreshRef.current({keys,fresh:true}));
+    const handleActivity=createRealtimeActivityHandler(keys=>{
+      refreshRef.current({keys,fresh:true});
+      window.dispatchEvent(new CustomEvent('jm:realtime-activity',{detail:{keys}}));
+    });
     const onConnect=()=>{
       connectionNoticeShown=false;
       if(loadingRef.current)realtimeResyncPending.current=true;
@@ -403,6 +407,27 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       refreshRef.current({keys:REALTIME_ALLOWED_KEYS,fresh:true});
     }
   },[loading]);
+  useEffect(()=>{
+    if(!isApproved)return undefined;
+    let active=true;
+    const loadUnread=async()=>{
+      try{
+        const response=await get('/chat/conversations');
+        if(active)setChatUnreadCount((response.data||[]).reduce((total,row)=>total+(Number(row.unreadCount)||0),0));
+      }catch{/* Chat unread fallback is refreshed by the next interval. */}
+    };
+    const realtimeRefresh=event=>{
+      if(event.detail?.keys?.some(key=>['chats','chatUnreadCount','notifications'].includes(key)))void loadUnread();
+    };
+    void loadUnread();
+    const timer=window.setInterval(loadUnread,5000);
+    window.addEventListener('jm:realtime-activity',realtimeRefresh);
+    return()=>{
+      active=false;
+      window.clearInterval(timer);
+      window.removeEventListener('jm:realtime-activity',realtimeRefresh);
+    };
+  },[isApproved]);
   useEffect(()=>{const timer=window.setTimeout(()=>setFilterQuery(search.trim()),300);return()=>window.clearTimeout(timer);},[search]);
   const changePage=(key,nextPage)=>setPageNumbers(previous=>({...previous,[key]:nextPage}));
   const changeHistoryResourceType=value=>{setHistoryResourceType(value);setPageNumbers(previous=>({...previous,audit:1}));};
@@ -463,7 +488,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       ...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(can('WALLETS_READ')?[['Wallets',Wallet],['Funding',HandCoins]]:[])])
     ]},
     ...(isAdmin?[{group:'MANAGEMENT',items:[...(can('USERS_READ')?[['Team & Access',Users]]:[]),...(can('RATES_READ')?[['Exchange Rates',Coins]]:[]),...(can('BUSINESS_SETTINGS_WRITE')?[['Business Profile',Building2]]:[]),...(can('LEDGER_READ')?[['Ledger',ClipboardList]]:[]),...(can('AUDIT_READ')?[['History',ShieldCheck]]:[])]}]:[]),
-    {group:'PERSONAL',items:[...(canReadTransferArchive?[['Archive',ArchiveIcon]]:[]),['Notifications',Bell],['Account Security',ShieldCheck]]}
+    {group:'PERSONAL',items:[...(canReadTransferArchive?[['Archive',ArchiveIcon]]:[]),['Chats',MessageCircle],['Notifications',Bell],['Account Security',ShieldCheck]]}
   ]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
   const allowedPages=nav.flatMap(g=>g.items.map(i=>i[0]));const activePage=isApproved?(allowedPages.includes(page)?page:'Overview'):'Account Security';
   const unread=data.notificationUnreadCount||0;
@@ -481,7 +506,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     <aside className={`sidebar ${mobileOpen?'open':''} ${sidebarCollapsed?'collapsed':''}`}>
       <div className="side-brand"><button type="button" className="side-brand-home" aria-label={t(isApproved?'Go to Overview':'Go to Account Security')} onClick={()=>{setPage(isApproved?'Overview':'Account Security');setMobileOpen(false);setProfileMenuOpen(false);setSupportMenuOpen(false);}}><img className="brand-logo side-brand-wordmark" src="/jt-transfer-wordmark.png" alt="" aria-hidden="true"/><img className="brand-logo side-brand-mark" src="/jt-transfer-mark.png" alt="" aria-hidden="true"/></button><button className="sidebar-collapse-toggle icon-btn" aria-label={sidebarCollapsed?t('Expand navigation'):t('Collapse navigation')} aria-expanded={!sidebarCollapsed} onClick={()=>setSidebarCollapsed(collapsed=>!collapsed)}>{sidebarCollapsed?<ChevronRight size={19}/>:<ChevronLeft size={19}/>}</button><button className="mobile-close icon-btn" aria-label={t('Close navigation')} onClick={()=>setMobileOpen(false)}><X/></button></div>
       <div className="workspace-label"><span className="workspace-dot"/> OPERATIONS WORKSPACE</div>
-      <nav aria-label={t('Workspace navigation')}>{nav.map(group=><div className="nav-group" key={group.group}><div className="nav-caption">{group.group}</div>{group.items.map(([label,IconComp])=><button key={label} title={sidebarCollapsed?t(label):undefined} aria-current={activePage===label?'page':undefined} className={`nav-item ${activePage===label?'active':''}`} onClick={()=>{if(label==='Team & Access')setTeamView('all');setPage(label);setMobileOpen(false);}}><Icon icon={IconComp}/><span>{label}</span>{label==='Notifications'&&unread>0&&<em>{unread}</em>}</button>)}</div>)}</nav>
+      <nav aria-label={t('Workspace navigation')}>{nav.map(group=><div className="nav-group" key={group.group}><div className="nav-caption">{group.group}</div>{group.items.map(([label,IconComp])=><button key={label} title={sidebarCollapsed?t(label):undefined} aria-current={activePage===label?'page':undefined} className={`nav-item ${activePage===label?'active':''}`} onClick={()=>{if(label==='Team & Access')setTeamView('all');setPage(label);setMobileOpen(false);}}><Icon icon={IconComp}/><span>{label}</span>{((label==='Notifications'&&unread>0)||(label==='Chats'&&chatUnreadCount>0))&&<em>{label==='Notifications'?unread:chatUnreadCount}</em>}</button>)}</div>)}</nav>
       <div className="sidebar-bottom"><div className="side-user"><div className="avatar">{(user.name||'U').slice(0,1).toUpperCase()}</div><div className="side-user-meta"><b>{user.name}</b><small>{roleLabel(role)}</small></div><button className="icon-btn logout-icon" title="Sign out" onClick={onLogout}><LogOut size={17}/></button></div></div>
     </aside>
     {mobileOpen&&<div className="mobile-scrim" onClick={()=>setMobileOpen(false)}/>}
@@ -504,6 +529,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
         {activePage==='Ledger'&&<Ledger data={data} pagination={pagination.ledger} onPageChange={next=>changePage('ledger',next)}/>}
         {activePage==='History'&&<History data={data} pagination={pagination.audit} onPageChange={next=>changePage('audit',next)} resourceType={historyResourceType} setResourceType={changeHistoryResourceType} resourceId={historyResourceId} setResourceId={changeHistoryResourceId}/>}
         {activePage==='Notifications'&&<Notifications data={data} run={run} pagination={pagination.notifications} onPageChange={next=>changePage('notifications',next)}/>}
+        {activePage==='Chats'&&<Chats user={user} notify={notify} onUnreadCountChange={setChatUnreadCount}/>}
         {activePage==='Account Security'&&<ChangePassword user={user} onChanged={onPasswordChanged} onProfileUpdated={profile=>{onUserUpdate(profile);sessionStorage.setItem('jm_user',JSON.stringify(profile));}} onLogout={onLogout}/>}
       </>}
       <footer className="page-footer"><span>© {new Date().getFullYear()} JT Transfer</span><span>Created by Alhassan Trawally</span><span>Version 1.0.0</span></footer>
@@ -517,7 +543,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
 }
 function firstName(name='there'){return String(name).trim().split(/\s+/)[0]||'there'}
 function roleLabel(role){return ({SUPER_ADMIN:'Super Administrator',ADMIN:'Administrator',AGENT:'Agent',CUSTOMER:'Customer'})[role]||role}
-function pageDescription(page,role){const map={Overview:'Here is a clear view of your transfer activity and account operations.',Transfers:'Track requests, review transfer progress and manage payout readiness.',Archive:'Review archived transfers and records you marked important.','My Receipts':'Your eligible transfers and downloadable receipts in one place.',Wallets:role==='SUPER_ADMIN'?'Manage and audit every user wallet across EUR, GBP and GMD.':'Monitor agent balances across EUR, GBP and GMD.', 'My Wallet':'Your available, reserved and paid-out wallet balances.',Funding:'Review wallet funding records and confirmation status.',Payments:'A record of completed customer payouts.',Payouts:'Your completed payouts and transfer history.','Team & Access':'Manage team accounts, roles and administrator access.','Exchange Rates':'Manage the configured currency conversion rates.','Business Profile':'Set the business name and contact details shown on downloadable receipts.','Ledger':'Review the financial entries behind wallet movements.',History:'A traceable history of important administrative and financial activity.',Notifications:'Updates about transfers, wallet funding and account activity.'};return map[page]||'Manage your JT Transfer workspace.'}
+function pageDescription(page,role){const map={Overview:'Here is a clear view of your transfer activity and account operations.',Transfers:'Track requests, review transfer progress and manage payout readiness.',Archive:'Review archived transfers and records you marked important.','My Receipts':'Your eligible transfers and downloadable receipts in one place.',Wallets:role==='SUPER_ADMIN'?'Manage and audit every user wallet across EUR, GBP and GMD.':'Monitor agent balances across EUR, GBP and GMD.', 'My Wallet':'Your available, reserved and paid-out wallet balances.',Funding:'Review wallet funding records and confirmation status.',Payments:'A record of completed customer payouts.',Payouts:'Your completed payouts and transfer history.','Team & Access':'Manage team accounts, roles and administrator access.','Exchange Rates':'Manage the configured currency conversion rates.','Business Profile':'Set the business name and contact details shown on downloadable receipts.','Ledger':'Review the financial entries behind wallet movements.',History:'A traceable history of important administrative and financial activity.',Notifications:'Updates about transfers, wallet funding and account activity.',Chats:'Chat securely with available workspace contacts.'};return map[page]||'Manage your JT Transfer workspace.'}
 function Overview({user,data,pagination,isAdmin,isSuperAdmin,isAgent,canReadWallets,canReadTransfers,canReadUsers,loadingWalletSummary,walletSummaryError,canCreateTransfer,canFund,canManageUsers,setPage,setModal,setSelected,onStatClick}) {
   const transfers=data.transfers||[],fundings=data.fundings||[],statuses=data.transferStats?.byStatus||{};
   const transferTotal=data.transferStats?.total??pagination.transfers?.total??transfers.length;
@@ -668,7 +694,7 @@ function Transfers({data,role,user,search,setSearch,filters,setFilters,setModal,
           : !receiptsOnly&&['PAID','REJECTED','CANCELLED'].includes(transfer.status)&&!transfer.archiveState?.archivedAt&&<button className="mini-action" title="Move to archive" aria-label={`Move ${transfer.reference} to archive`} disabled={busy} onClick={()=>updateArchive(transfer,true)}><ArchiveIcon size={15}/></button>}
         {admin&&canAction('TRANSFERS_CANCEL')&&['PENDING_APPROVAL','APPROVED','ASSIGNED','PROCESSING','ON_HOLD'].includes(transfer.status)&&<button className="mini-action" title="More actions" onClick={()=>action('transfer-more',transfer)}><MoreHorizontal size={15}/></button>}
       </div></td>
-      <td data-label="Receipt" className="receipt-download-cell" onClick={event=>event.stopPropagation()}>{receiptAvailable(transfer)?<button className="mini-action receipt-download-action" title={t('Download receipt')} aria-label={`${t('Download receipt')} ${transfer.reference}`} onClick={()=>download(`/transfers/${transfer._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button>:<span aria-label="Receipt unavailable">—</span>}</td>
+      <td data-label="Receipt" className="receipt-download-cell" onClick={event=>event.stopPropagation()}>{receiptAvailable(transfer)?<div className="row-actions"><button className="mini-action receipt-download-action" title="View receipt" aria-label={`View receipt ${transfer.reference}`} onClick={()=>viewPdf(`/transfers/${transfer._id}/receipt`).catch(error=>notify(error.message))}><Eye size={15}/></button><button className="mini-action receipt-download-action" title={t('Download receipt')} aria-label={`${t('Download receipt')} ${transfer.reference}`} onClick={()=>download(`/transfers/${transfer._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button></div>:<span aria-label="Receipt unavailable">—</span>}</td>
     </tr>}/>
     </div>
   </section></Localized>;
@@ -779,7 +805,7 @@ function Payments({data,isAgent,notify,pagination,onPageChange}) {
       <td><b>{money(p.payoutAmountMinor,p.payoutCurrency)}</b></td>
       <td>{p.assignedAgent?.name||'You'}</td>
       <td>{date(p.paidAt)}</td>
-      <td className="receipt-download-cell"><button className="mini-action receipt-download-action" title="Download receipt PDF" aria-label={`Download PDF receipt for ${p.reference}`} onClick={()=>download(`/transfers/${p._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button></td>
+      <td className="receipt-download-cell"><div className="row-actions"><button className="mini-action receipt-download-action" title="View receipt" aria-label={`View receipt ${p.reference}`} onClick={()=>viewPdf(`/transfers/${p._id}/receipt`).catch(error=>notify(error.message))}><Eye size={15}/></button><button className="mini-action receipt-download-action" title="Download receipt PDF" aria-label={`Download PDF receipt for ${p.reference}`} onClick={()=>download(`/transfers/${p._id}/receipt`).catch(error=>notify(error.message))}><Download size={15}/></button></div></td>
     </tr>}/>
   </section></Localized>;
 }
@@ -873,7 +899,7 @@ function Rates({data,canWrite,setModal,setSelected,pagination,onPageChange}){
     </tr>}/></section></Localized>;
 }
 export function BusinessProfile({notify}) {
-  const [values,setValues]=useState({businessName:'',businessAddress:'',businessPhone:''});
+  const [values,setValues]=useState({businessName:'',businessAddress:'',businessPhone:'',agentAgentChatEnabled:false});
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
@@ -888,7 +914,8 @@ export function BusinessProfile({notify}) {
       if(active)setValues({
         businessName:response.data.businessName,
         businessAddress:response.data.businessAddress||'',
-        businessPhone:response.data.businessPhone||''
+        businessPhone:response.data.businessPhone||'',
+        agentAgentChatEnabled:response.data.agentAgentChatEnabled===true
       });
       if(active)setLoadFailed(false);
     }).catch(loadError=>{if(active){setError(loadError.message);setLoadFailed(true);}}).finally(()=>{if(active)setLoading(false);});
@@ -904,7 +931,8 @@ export function BusinessProfile({notify}) {
       setValues({
         businessName:response.data.businessName,
         businessAddress:response.data.businessAddress||'',
-        businessPhone:response.data.businessPhone||''
+        businessPhone:response.data.businessPhone||'',
+        agentAgentChatEnabled:response.data.agentAgentChatEnabled===true
       });
       notify('Business profile saved. Receipt branding is now up to date.');
     }catch(saveError){setError(saveError.message);}
@@ -916,6 +944,7 @@ export function BusinessProfile({notify}) {
       <label className="field"><span>Business name</span><input required maxLength={120} value={values.businessName} onChange={event=>change('businessName',event.target.value)}/><small>Displayed as the receipt issuer.</small></label>
       <label className="field"><span>Business address</span><textarea rows={3} maxLength={300} value={values.businessAddress} onChange={event=>change('businessAddress',event.target.value)}/><small>Optional · maximum 300 characters.</small></label>
       <label className="field"><span>Business phone</span><input type="tel" maxLength={30} value={values.businessPhone} onChange={event=>change('businessPhone',event.target.value)} placeholder="+1 555 123 4567"/><small>Optional · include country code when applicable.</small></label>
+      <div className="field"><span>Agent-to-agent chat</span><label className="toggle-row"><input type="checkbox" checked={values.agentAgentChatEnabled} onChange={event=>change('agentAgentChatEnabled',event.target.checked)}/><span>Allow agents to chat with other agents without requiring a shared transaction.</span></label></div>
       {error&&<div className="error-box" role="alert"><AlertTriangle size={18}/><span>{error}</span>{loadFailed&&<button type="button" className="text-link" onClick={()=>setReload(value=>value+1)}>Retry</button>}</div>}
       <div className="modal-actions"><Button type="submit" disabled={saving||loading||loadFailed||!values.businessName.trim()}>{saving?'Saving…':'Save business profile'}</Button></div>
     </form>}
@@ -938,6 +967,104 @@ function History({data,pagination,onPageChange,resourceType,setResourceType,reso
       {(resourceType||resourceId)&&<Button variant="secondary" size="small" onClick={()=>{setResourceType('');setResourceId('');setDraft({resourceId:'',value:''});}}>Clear filters</Button>}
     </div>
     <Table columns={['EVENT','ACTOR','RESOURCE','REASON / DETAILS','DATE']} rows={data.audit||[]} pagination={pagination} onPageChange={onPageChange} empty={{title:'No history found',text:'Try another record type or record ID.'}} renderRow={a=><tr key={a._id}><td><b>{String(a.action||'').replaceAll('_',' ')}</b></td><td>{a.actor?.name||a.user?.name||'System'}</td><td>{a.resourceType||a.entityType||'—'}<small className="block">{a.resourceId||a.entityId||'—'}</small></td><td className="reason-cell">{a.reason||a.metadata?.reason||'—'}</td><td>{date(a.createdAt)}</td></tr>}/>
+  </section></Localized>;
+}
+export function Chats({user,notify,onUnreadCountChange}) {
+  const [contacts,setContacts]=useState([]);
+  const [conversations,setConversations]=useState([]);
+  const [activeId,setActiveId]=useState('');
+  const [messages,setMessages]=useState([]);
+  const [body,setBody]=useState('');
+  const [loading,setLoading]=useState(true);
+  const [sending,setSending]=useState(false);
+  const messagesRef=useRef(null);
+  const loadConversations=useCallback(async()=>{
+    const [conversationResponse,contactResponse]=await Promise.all([get('/chat/conversations'),get('/chat/contacts')]);
+    setConversations(conversationResponse.data||[]);
+    setContacts(contactResponse.data||[]);
+    const unread=(conversationResponse.data||[]).reduce((total,row)=>total+(Number(row.unreadCount)||0),0);
+    onUnreadCountChange(unread);
+  },[onUnreadCountChange]);
+  const loadMessages=useCallback(async(conversationId)=>{
+    if(!conversationId)return;
+    const response=await get(`/chat/conversations/${conversationId}/messages?limit=100`);
+    setMessages(response.data||[]);
+    await patch(`/chat/conversations/${conversationId}/read`,{});
+  },[]);
+  useEffect(()=>{
+    let active=true;
+    (async()=>{
+      try{await loadConversations();}
+      catch(error){if(active)notify(error.message);}
+      finally{if(active)setLoading(false);}
+    })();
+    const timer=window.setInterval(()=>{void loadConversations();if(activeId)void loadMessages(activeId);},5000);
+    const realtimeRefresh=event=>{
+      if(event.detail?.keys?.some(key=>['chats','chatUnreadCount','notifications'].includes(key))){
+        void loadConversations();
+        if(activeId)void loadMessages(activeId);
+      }
+    };
+    window.addEventListener('jm:realtime-activity',realtimeRefresh);
+    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('jm:realtime-activity',realtimeRefresh);};
+  },[loadConversations,loadMessages,activeId,notify]);
+  useEffect(()=>{if(activeId)void loadMessages(activeId);},[activeId,loadMessages]);
+  useEffect(()=>{messagesRef.current?.scrollTo({top:messagesRef.current.scrollHeight,behavior:'smooth'});},[messages]);
+  const openContact=async contact=>{
+    try{
+      const response=await post(`/chat/conversations/${contact._id}`,{});
+      setActiveId(response.data._id);
+      await loadConversations();
+    }catch(error){notify(error.message);}
+  };
+  const send=async event=>{
+    event.preventDefault();
+    if(!activeId||!body.trim())return;
+    setSending(true);
+    try{
+      await post(`/chat/conversations/${activeId}/messages`,{body:body.trim()});
+      setBody('');
+      await Promise.all([loadMessages(activeId),loadConversations()]);
+    }catch(error){notify(error.message);}
+    finally{setSending(false);}
+  };
+  const activeConversation=conversations.find(row=>row._id===activeId);
+  const activeParticipant=activeConversation?.participants?.find(participant=>participant._id!==user.id);
+  return <Localized><section className="chat-layout panel">
+    <aside className="chat-sidebar">
+      <div className="panel-head"><div><h3>Messages</h3><p>Workspace conversations</p></div></div>
+      <div className="chat-contact-list">
+        {conversations.length>0&&<div className="chat-list-caption">Recent conversations</div>}
+        {conversations.map(conversation=>{
+          const participant=conversation.participants?.find(person=>String(person._id)!==String(user.id));
+          return <button type="button" key={conversation._id} className={`chat-contact ${activeId===conversation._id?'active':''}`} onClick={()=>setActiveId(conversation._id)}>
+            <span className="avatar">{String(participant?.name||'U').slice(0,1).toUpperCase()}</span>
+            <span><b>{participant?.name||'Conversation'}</b><small>{conversation.lastMessage||roleLabel(participant?.role)}</small></span>
+            {conversation.unreadCount>0&&<em>{conversation.unreadCount}</em>}
+          </button>;
+        })}
+        {contacts.length>0&&<div className="chat-list-caption">Available contacts</div>}
+        {contacts.map(contact=>{
+          const existing=conversations.find(conversation=>conversation.participants?.some(participant=>String(participant._id)===String(contact._id)));
+          if(existing)return null;
+          return <button type="button" key={contact._id} className="chat-contact" onClick={()=>openContact(contact)}>
+            <span className="avatar">{String(contact.name||'U').slice(0,1).toUpperCase()}</span>
+            <span><b>{contact.name}</b><small>{roleLabel(contact.role)}</small></span>
+            {existing?.unreadCount>0&&<em>{existing.unreadCount}</em>}
+          </button>;
+        })}
+        {!loading&&!contacts.length&&<div className="chat-empty-small">No eligible chat contacts.</div>}
+      </div>
+    </aside>
+    <div className="chat-thread">
+      {activeId?<><div className="chat-thread-head"><div className="avatar">{(activeParticipant?.name||'User').slice(0,1).toUpperCase()}</div><div><b>{activeParticipant?.name||'Conversation'}</b><small>{activeParticipant?.role?roleLabel(activeParticipant.role):''}</small></div></div>
+        <div className="chat-messages" ref={messagesRef}>
+          {messages.map(message=><div key={message._id} className={`chat-message ${String(message.sender?._id||message.sender)===String(user.id)?'mine':''}`}><div>{message.body}</div><small>{message.createdAt?new Date(message.createdAt).toLocaleString(getLocale(),{hour:'2-digit',minute:'2-digit'}):''}</small></div>)}
+          {!messages.length&&<div className="chat-empty-thread">No messages yet. Start the conversation.</div>}
+        </div>
+        <form className="chat-compose" onSubmit={send}><input aria-label="Message" value={body} maxLength={4000} onChange={event=>setBody(event.target.value)} placeholder="Write a message…"/><Button type="submit" disabled={sending||!body.trim()}>{sending?'Sending…':'Send'}</Button></form>
+      </>:<div className="chat-empty-thread"><MessageCircle size={32}/><b>Select a contact</b><p>Choose an eligible workspace member to start chatting.</p></div>}
+    </div>
   </section></Localized>;
 }
 function Notifications({data,run,pagination,onPageChange}){
