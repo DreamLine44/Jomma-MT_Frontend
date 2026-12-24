@@ -263,7 +263,8 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     if(!isApproved){setLoading(false);setPendingKeys(new Set());setLoadErrors([]);return true;}
     const jobs=[['notifications','/notifications',true]];
     if(isAdmin){
-      if(can('WALLETS_READ'))jobs.push(['fundings','/wallets/fundings',true],['summary','/wallets/summary',false]);
+      jobs.push(['summary','/wallets/summary',false]);
+      if(can('WALLETS_READ'))jobs.push(['fundings','/wallets/fundings',true]);
       if(can('TRANSFERS_READ'))jobs.push(['transfers',page==='Archive'?`/transfers/archive?view=${archiveView}`:'/transfers',true],['payments','/payments',true],['transferStats','/transfers/summary',false]);
       if(can('TRANSFERS_CREATE')||can('TRANSFERS_ASSIGN'))jobs.push(['transferAgents','/transfers/agents',false]);
       if(can('USERS_READ'))jobs.push(['users',teamView==='active-agents'?'/users?role=AGENT&status=ACTIVE':teamView==='archive'?'/users?status=DISABLED':'/users?status=NOT_DISABLED',true],['pendingUsers','/users?status=PENDING',true],['activeAgents','/users?role=AGENT&status=ACTIVE&limit=1',false]);
@@ -482,7 +483,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
   },[pageNumbers,filterQuery,transferFilters,role,isAdmin,isAgent,isCustomer,refresh]);
   const run=async(fn,{resetPages=[],successMessage='Changes saved successfully.',throwOnError=false}={})=>{setBusy(true);try{const result=await fn();if(resetPages.length){const next={...pageNumbersRef.current};resetPages.forEach(key=>{next[key]=1;});pageNumbersRef.current=next;setPageNumbers(next);previousQueryState.current={...previousQueryState.current,pageNumbers:next};}const keys=refreshKeysForPage(page);if(keys.length)await refresh({fresh:true,keys});setModal('');setSelected(null);notify(successMessage);return result;}catch(e){const detail=e.requestId?`${e.message} Request ID: ${e.requestId}`:e.message;notify(detail);if(throwOnError)throw e;return null;}finally{setBusy(false);}};
   const canReadTransferArchive=!isAdmin||can('TRANSFERS_READ');
-  const hasWalletAccess=isSuper||can('WALLETS_READ');
+  const hasWalletAccess=isAdmin;
   const nav=isApproved?[
     {group:'WORKSPACE',items:[
       ['Overview',LayoutDashboard],
