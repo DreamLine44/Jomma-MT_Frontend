@@ -1091,9 +1091,15 @@ export function Chats({user,notify,onUnreadCountChange}) {
   const messagesRef=useRef(null);
   const loadConversations=useCallback(async()=>{
     const [conversationResponse,contactResponse]=await Promise.all([get('/chat/conversations'),get('/chat/contacts')]);
-    setConversations(conversationResponse.data||[]);
+    const rows=conversationResponse.data||[];
+    setConversations(rows);
     setContacts(contactResponse.data||[]);
-    onUnreadCountChange((conversationResponse.data||[]).reduce((total,row)=>total+(Number(row.unreadCount)||0),0));
+    onUnreadCountChange(rows.reduce((total,row)=>total+(Number(row.unreadCount)||0),0));
+    const target=sessionStorage.getItem('jm_chat_conversation_target');
+    if(target){
+      if(rows.some(row=>String(row._id)===String(target)))setActiveId(String(target));
+      sessionStorage.removeItem('jm_chat_conversation_target');
+    }
   },[onUnreadCountChange]);
   const loadMessages=useCallback(async(conversationId)=>{
     if(!conversationId)return;
@@ -1182,14 +1188,18 @@ function Notifications({user,data,run,notify,onUnreadCountChange,setPage,initial
   const openNotification=notification=>{
     if(!notification.readAt)void run(()=>patch(`/notifications/${notification._id}/read`));
     const title=String(notification.title||'').toLowerCase();
-    if(notification.type==='CHAT'||title.includes('chat')||title.includes('message')){
+    const resourceType=String(notification.resourceType||'');
+    if(resourceType==='Conversation'||notification.type==='CHAT'||title.includes('chat')||title.includes('message')){
+      if(notification.resourceId)sessionStorage.setItem('jm_chat_conversation_target',String(notification.resourceId));
       setTab('chats');
       return;
     }
-    if(notification.type==='WALLET_FUNDING'||title.includes('funding')||title.includes('wallet')){
+    if(resourceType==='WalletFunding'||notification.type==='WALLET_FUNDING'||title.includes('funding')||title.includes('wallet')){
+      if(notification.resourceId)sessionStorage.setItem('jm_funding_target',String(notification.resourceId));
       setPage('Funding');
       return;
     }
+    if(notification.resourceId)sessionStorage.setItem('jm_transfer_target',String(notification.resourceId));
     setPage('Transfers');
   };
   return <Localized><>
