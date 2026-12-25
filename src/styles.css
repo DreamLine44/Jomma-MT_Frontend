@@ -642,6 +642,9 @@ td small,.block,.field small,.btn.small,.badge{font-size:12px}
 .download-options-list button span{display:grid;gap:2px}
 .download-options-list button b{font-size:13px}
 .download-options-list button small{color:#71829b;font-size:11px}
+.wallet-download-options{width:100%;margin-top:14px}
+.wallet-download-options>summary{width:100%}
+.wallet-download-options .download-options-list{left:0;right:0;width:100%}
 .advanced-transfer-filters{
   margin:12px 0 16px;
   border:1px solid #dde6f2;
@@ -1671,6 +1674,12 @@ body{background:var(--canvas);color:var(--text-strong)}
 .notification-tabs{display:flex;gap:8px;margin-bottom:14px;border-bottom:1px solid var(--border,#dfe5ec)}
 .notification-tabs button{display:flex;align-items:center;gap:7px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted,#687386);padding:10px 12px;cursor:pointer;font-weight:700}
 .notification-tabs button.active{color:var(--primary,#276b59);border-bottom-color:var(--primary,#276b59)}
+.notification-tabs button em{font-style:normal;font-size:10px;min-width:18px;height:18px;padding:2px 5px;border-radius:20px;background:#dceee6;color:#205843;display:grid;place-items:center}
+.notification-list .notification-row{width:100%;border:0;border-top:1px solid #eff2f0;background:#fff;text-align:left;color:inherit;font:inherit}
+.notification-list .notification-row:first-child{border-top:0}
+.notification-list .notification-row:hover{background:#f8fbf9}
+.notification-mark-read{font-size:9px;font-weight:700;color:#39745c;white-space:nowrap}
+.notification-btn>b,.mobile-bottom-nav-icon>b{position:absolute;right:-8px;top:-8px;min-width:18px;height:18px;padding:0 4px;border:2px solid #fff;border-radius:20px;background:#d95d50;color:#fff;font-size:9px;line-height:14px;text-align:center}
 .chat-layout{display:grid;grid-template-columns:300px minmax(0,1fr);height:min(690px,calc(100vh - 250px));min-height:520px;border:1px solid #dde5ec;border-radius:14px;background:#fff;overflow:hidden;box-shadow:0 12px 34px rgba(30,50,70,.08)}
 .chat-sidebar{min-width:0;border-right:1px solid #e3e8ef;background:#f8fafc;overflow:hidden}
 .chat-sidebar-header{height:72px;padding:16px 18px;border-bottom:1px solid #e3e8ef;background:#fff}
