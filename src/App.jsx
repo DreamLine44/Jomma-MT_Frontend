@@ -1088,6 +1088,12 @@ export function Chats({user,notify,onUnreadCountChange}) {
   const [body,setBody]=useState('');
   const [loading,setLoading]=useState(true);
   const [sending,setSending]=useState(false);
+  const [recording,setRecording]=useState(false);
+  const [recordingSeconds,setRecordingSeconds]=useState(0);
+  const recorderRef=useRef(null);
+  const recordingTimerRef=useRef(null);
+  const recordingChunksRef=useRef([]);
+  const recordingSecondsRef=useRef(0);
   const messagesRef=useRef(null);
   const loadConversations=useCallback(async()=>{
     const [conversationResponse,contactResponse]=await Promise.all([get('/chat/conversations'),get('/chat/contacts')]);
@@ -1133,6 +1139,37 @@ export function Chats({user,notify,onUnreadCountChange}) {
     catch(error){notify(error.message);}
     finally{setSending(false);}
   };
+  const stopRecording=()=>recorderRef.current?.stop();
+  const startRecording=async()=>{
+    if(!activeId||recording)return;
+    if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){notify('Voice recording is not supported by this browser.');return;}
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const recorder=new MediaRecorder(stream);
+      recorderRef.current=recorder;
+      recordingChunksRef.current=[];
+      recorder.ondataavailable=event=>{if(event.data?.size)recordingChunksRef.current.push(event.data);};
+      recorder.onstop=async()=>{
+        stream.getTracks().forEach(track=>track.stop());
+        window.clearInterval(recordingTimerRef.current);
+        setRecording(false);
+        const blob=new Blob(recordingChunksRef.current,{type:recorder.mimeType||'audio/webm'});
+        if(!blob.size)return;
+        setSending(true);
+        try{
+          const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(blob);});
+          await post(`/chat/conversations/${activeId}/voice`,{audioBase64:base64,mimeType:blob.type,durationSeconds:recordingSecondsRef.current});
+          await Promise.all([loadMessages(activeId),loadConversations()]);
+        }catch(error){notify(error.message);}
+        finally{setSending(false);recordingSecondsRef.current=0;setRecordingSeconds(0);}
+      };
+      recorder.start();
+      recordingSecondsRef.current=0;
+      setRecordingSeconds(0);
+      setRecording(true);
+      recordingTimerRef.current=window.setInterval(()=>{recordingSecondsRef.current=Math.min(recordingSecondsRef.current+1,3600);setRecordingSeconds(recordingSecondsRef.current);},1000);
+    }catch(error){notify(error.name==='NotAllowedError'?'Microphone permission was denied.':error.message);}
+  };
   const activeConversation=conversations.find(row=>String(row._id)==String(activeId));
   const activeParticipant=activeConversation?.participants?.find(participant=>String(participant._id)!==String(user.id));
   const existingIds=new Set(conversations.flatMap(conversation=>conversation.participants?.map(participant=>String(participant._id))||[]));
@@ -1170,11 +1207,18 @@ export function Chats({user,notify,onUnreadCountChange}) {
             const grouped=previous&&previousSender===senderId;
             return <div key={message._id} className={`chat-message-row ${mine?'mine':'theirs'} ${grouped?'grouped':''}`}>
               {!mine&&!grouped&&<span className="chat-avatar bubble-avatar">{String(activeParticipant.name||'U').slice(0,1).toUpperCase()}</span>}
-              <div className="chat-message-stack"><div className="chat-bubble">{message.body}</div><time>{message.createdAt?new Date(message.createdAt).toLocaleTimeString(getLocale(),{hour:'2-digit',minute:'2-digit'}):''}</time></div>
+              <div className="chat-message-stack">{message.type==='VOICE'&&message.voice?.url?<div className="chat-voice"><audio controls preload="metadata" src={message.voice.url}/><small>{Math.max(0,Math.round(message.voice.durationSeconds||0))}s</small></div>:<div className="chat-bubble">{message.body}</div>}<time>{message.createdAt?new Date(message.createdAt).toLocaleTimeString(getLocale(),{hour:'2-digit',minute:'2-digit'}):''}</time></div>
             </div>;
           }):<div className="chat-empty-thread"><MessageCircle size={30}/><b>No messages yet</b><p>Send a message to start this conversation.</p></div>}
         </div>
-        <form className="chat-compose" onSubmit={send}><textarea aria-label="Message" rows={1} value={body} maxLength={4000} onChange={event=>setBody(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(body.trim()){event.currentTarget.form?.requestSubmit();}}}} placeholder="Write a message…"/><Button type="submit" disabled={sending||!body.trim()}>{sending?'Sending…':'Send'}</Button></form>
+        <form className="chat-compose" onSubmit={send}>
+          {recording?<div className="chat-recording" role="status"><span/>Recording {recordingSeconds}s<button type="button" onClick={stopRecording}>Stop & send</button></div>:<>
+            {user.chatTextEnabled!==false&&<textarea aria-label="Message" rows={1} value={body} maxLength={4000} onChange={event=>setBody(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(body.trim())event.currentTarget.form?.requestSubmit();}}} placeholder="Write a message…"/>}
+            {user.chatTextEnabled===false&&<div className="chat-voice-only">Voice messages only</div>}
+            <button type="button" className="chat-record-button" aria-label="Record voice message" disabled={sending} onClick={startRecording}><span aria-hidden="true">●</span></button>
+            {user.chatTextEnabled!==false&&<Button type="submit" disabled={sending||!body.trim()}>{sending?'Sending…':'Send'}</Button>}
+          </>}
+        </form>
       </>:<div className="chat-empty-thread"><div className="chat-empty-icon"><MessageCircle size={30}/></div><b>Select a conversation</b><p>Choose someone from the list or start a new conversation.</p></div>}
     </div>
   </section></Localized>;
@@ -1406,7 +1450,7 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     password:'',
     passwordConfirm:'',
     reason:''
-  }:kind==='adjustment'&&isOwnAdminWallet?{direction:'CREDIT'}:{});const [error,setError]=useState('');const idempotencyKeyForPayload=useMemo(()=>createPayloadIdempotencyKeyResolver(),[]);const modalRun=(fn,options)=>run(fn,{...options,throwOnError:true});const change=(k,v)=>setForm(p=>({...p,[k]:v}));
+  }:kind==='adjustment'&&isOwnAdminWallet?{direction:'CREDIT'}:kind==='user-status'?{status:selected?.status==='PENDING'?'DISABLED':selected?.status||'ACTIVE',chatTextEnabled:selected?.chatTextEnabled!==false}:{});const [error,setError]=useState('');const idempotencyKeyForPayload=useMemo(()=>createPayloadIdempotencyKeyResolver(),[]);const modalRun=(fn,options)=>run(fn,{...options,throwOnError:true});const change=(k,v)=>setForm(p=>({...p,[k]:v}));
   const agents=activeAgentOptions([...(data.users||[]),...(data.transferAgents||[])],data.summary||[]);
   const submit=async e=>{e.preventDefault();if(busy)return;setError('');try{
     if(kind==='transfer'){
@@ -1472,7 +1516,7 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     else if(kind==='user-status') {
       const isPending=selected?.status==='PENDING';
       const cancelling=isPending&&form.status==='DISABLED';
-      await modalRun(()=>patch(`/users/${selected._id}/status`,{status:form.status,reason:form.reason}),{
+      await modalRun(()=>patch(`/users/${selected._id}/status`,{status:form.status,chatTextEnabled:form.chatTextEnabled!==false,reason:form.reason}),{
         resetPages:isPending?['users','pendingUsers']:['users'],
         successMessage:cancelling?'Pending member cancelled.':'Account status updated.'
       });
@@ -1498,7 +1542,7 @@ function ActionModal({kind,selected,data,user,busy,close,run}){
     {['dispute-funding','cancel-funding'].includes(kind)&&<>{kind==='dispute-funding'&&<div className="warning-note"><AlertTriangle size={16}/> Disputed funding remains uncredited and unavailable to spend.</div>}{reasonField}</>}
     {kind==='resolve-funding'&&<>{select('Resolution','decision',[{value:'REOPEN',label:'Reopen for agent confirmation'},{value:'CANCEL',label:'Cancel this funding record'}])}{reasonField}</>}
     {kind==='adjustment'&&<><div className="info-note"><Wallet size={16}/> Wallet owner: <b>{selected?.name||'Selected user'}</b>{selected?.email?` · ${selected.email}`:''}{selected?.role?` · ${roleLabel(selected.role)}`:''}. Credits and debits are recorded in the audit trail.</div><div className="form-grid">{select('Currency','currency',['EUR','GBP','GMD'].map(x=>({value:x,label:x})))}{select('Direction','direction',[{value:'CREDIT',label:'Credit available balance'},{value:'DEBIT',label:'Debit available balance'}])}{field('Amount','amount',{type:'number',min:'0.01',step:'0.01',required:true,placeholder:'0.00'})}</div>{reasonField}<div className="warning-note"><AlertTriangle size={16}/> This creates a permanent ledger entry. It does not edit or delete previous financial records.</div></>}
-    {kind==='user-status'&&<>{select('Account status','status',selected?.status==='PENDING'?[{value:'DISABLED',label:'Cancel pending member'}]:[{value:'ACTIVE',label:'Active'},{value:'SUSPENDED',label:'Suspended'},{value:'DISABLED',label:'Disabled'}])}{reasonField}</>}
+    {kind==='user-status'&&<>{select('Account status','status',selected?.status==='PENDING'?[{value:'DISABLED',label:'Cancel pending member'}]:[{value:'ACTIVE',label:'Active'},{value:'SUSPENDED',label:'Suspended'},{value:'DISABLED',label:'Disabled'}])}<label className="toggle-row"><input type="checkbox" checked={form.chatTextEnabled!==false} onChange={event=>change('chatTextEnabled',event.target.checked)}/><span>Allow text chat. When disabled, this account can only send and receive voice messages.</span></label>{reasonField}</>}
     {kind==='permissions'&&<><div className="permission-box"><b>Permissions for {selected?.name}</b><p>Only grant the minimum access required for this administrator's responsibilities.</p><div className="permission-grid">{permissions.map(p=><label key={p}><input type="checkbox" checked={(form.permissions??selected?.permissions??[]).includes(p)} onChange={e=>change('permissions',e.target.checked?[...(form.permissions??selected?.permissions??[]),p]:(form.permissions??selected?.permissions??[]).filter(x=>x!==p))}/>{p.replaceAll('_',' ')}</label>)}</div></div>{reasonField}</>}
     {kind==='reject-transfer'&&<>{reasonField}<div className="warning-note"><AlertTriangle size={16}/> Rejection is recorded with your reason and cannot be silently reversed.</div></>}
     {kind==='transfer-more'&&<>{select('Action','action',[...(selected?.status==='ON_HOLD'?[{value:'release',label:'Release hold'}]:[{value:'hold',label:'Place on hold'}]),...(selected?.status!=='PROCESSING'&&!(selected?.status==='ON_HOLD'&&(selected?.statusBeforeHold==='PROCESSING'||(!selected?.statusBeforeHold&&selected?.assignedAgent)))?[{value:'cancel',label:'Cancel transfer'}]:[])],{required:true})}{reasonField}<div className="warning-note"><AlertTriangle size={16}/> Transfers already being processed cannot be cancelled, including while on hold. Any eligible reservation will be released when cancelled.</div></>}
