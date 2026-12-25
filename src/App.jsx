@@ -490,7 +490,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
       ...(isCustomer?[['Transfers',ArrowLeftRight],['My Receipts',FileText]]:isAgent?[['Transfers',ArrowLeftRight],['My Wallet',Wallet],['Funding',HandCoins],['Payouts',ArrowUpRight]]:[...(can('TRANSFERS_READ')?[['Transfers',ArrowLeftRight],['Payments',ArrowUpRight]]:[]),...(hasWalletAccess?[['Wallets',Wallet],['Funding',HandCoins]]:[])])
     ]},
     ...(isAdmin?[{group:'MANAGEMENT',items:[...(can('USERS_READ')?[['Team & Access',Users]]:[]),...(can('RATES_READ')?[['Exchange Rates',Coins]]:[]),...(can('BUSINESS_SETTINGS_WRITE')?[['Business Profile',Building2]]:[]),...(can('LEDGER_READ')?[['Ledger',ClipboardList]]:[]),...(can('AUDIT_READ')?[['History',ShieldCheck]]:[])]}]:[]),
-    {group:'PERSONAL',items:[...(canReadTransferArchive?[['Archive',ArchiveIcon]]:[]),['Chats',MessageCircle],['Notifications',Bell],['Account Security',ShieldCheck]]}
+    {group:'PERSONAL',items:[...(canReadTransferArchive?[['Archive',ArchiveIcon]]:[]),['Notifications',Bell],['Account Security',ShieldCheck]]}
   ]:[{group:'PERSONAL',items:[['Account Security',ShieldCheck]]}];
   const allowedPages=nav.flatMap(g=>g.items.map(i=>i[0]));const activePage=isApproved?(allowedPages.includes(page)?page:'Overview'):'Account Security';
   const notificationUnreadCount=Number(data.notificationUnreadCount)||0;
@@ -520,7 +520,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     <aside className={`sidebar ${mobileOpen?'open':''} ${sidebarCollapsed?'collapsed':''}`}>
       <div className="side-brand"><button type="button" className="side-brand-home" aria-label={t(isApproved?'Go to Overview':'Go to Account Security')} onClick={()=>{setPage(isApproved?'Overview':'Account Security');setMobileOpen(false);setProfileMenuOpen(false);setSupportMenuOpen(false);}}><img className="brand-logo side-brand-wordmark" src="/jt-transfer-wordmark.png" alt="" aria-hidden="true"/><img className="brand-logo side-brand-mark" src="/jt-transfer-mark.png" alt="" aria-hidden="true"/></button><button className="sidebar-collapse-toggle icon-btn" aria-label={sidebarCollapsed?t('Expand navigation'):t('Collapse navigation')} aria-expanded={!sidebarCollapsed} onClick={()=>setSidebarCollapsed(collapsed=>!collapsed)}>{sidebarCollapsed?<ChevronRight size={19}/>:<ChevronLeft size={19}/>}</button><button className="mobile-close icon-btn" aria-label={t('Close navigation')} onClick={()=>setMobileOpen(false)}><X/></button></div>
       <div className="workspace-label"><span className="workspace-dot"/> OPERATIONS WORKSPACE</div>
-      <nav aria-label={t('Workspace navigation')}>{nav.map(group=><div className="nav-group" key={group.group}><div className="nav-caption">{group.group}</div>{group.items.map(([label,IconComp])=><button key={label} title={sidebarCollapsed?t(label):undefined} aria-current={activePage===label?'page':undefined} className={`nav-item ${activePage===label?'active':''}`} onClick={()=>{if(label==='Team & Access')setTeamView('all');setPage(label);setMobileOpen(false);}}><Icon icon={IconComp}/><span>{label}</span>{((label==='Notifications'&&notificationUnreadCount>0)||(label==='Chats'&&chatUnreadCount>0))&&<em>{label==='Notifications'?notificationUnreadCount:chatUnreadCount}</em>}</button>)}</div>)}</nav>
+      <nav aria-label={t('Workspace navigation')}>{nav.map(group=><div className="nav-group" key={group.group}><div className="nav-caption">{group.group}</div>{group.items.map(([label,IconComp])=><button key={label} title={sidebarCollapsed?t(label):undefined} aria-current={activePage===label?'page':undefined} className={`nav-item ${activePage===label?'active':''}`} onClick={()=>{if(label==='Team & Access')setTeamView('all');setPage(label);setMobileOpen(false);}}><Icon icon={IconComp}/><span>{label}</span>{label==='Notifications'&&(notificationUnreadCount+chatUnreadCount)>0&&<em>{notificationUnreadCount+chatUnreadCount}</em>}</button>)}</div>)}</nav>
       <div className="sidebar-bottom"><div className="side-user"><div className="avatar">{(user.name||'U').slice(0,1).toUpperCase()}</div><div className="side-user-meta"><b>{user.name}</b><small>{roleLabel(role)}</small></div><button className="icon-btn logout-icon" title="Sign out" onClick={onLogout}><LogOut size={17}/></button></div></div>
     </aside>
     {mobileOpen&&<div className="mobile-scrim" onClick={()=>setMobileOpen(false)}/>}
@@ -542,7 +542,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
         {activePage==='Business Profile'&&<BusinessProfile notify={notify}/>}
         {activePage==='Ledger'&&<Ledger data={data} pagination={pagination.ledger} onPageChange={next=>changePage('ledger',next)}/>}
         {activePage==='History'&&<History data={data} pagination={pagination.audit} onPageChange={next=>changePage('audit',next)} resourceType={historyResourceType} setResourceType={changeHistoryResourceType} resourceId={historyResourceId} setResourceId={changeHistoryResourceId}/>}
-        {(activePage==='Notifications'||activePage==='Chats')&&<Notifications key={activePage} user={user} data={data} run={run} notify={notify} onUnreadCountChange={setChatUnreadCount} setPage={setPage} initialTab={activePage==='Chats'?'chats':'notifications'} notificationUnreadCount={notificationUnreadCount} chatUnreadCount={chatUnreadCount} pagination={pagination.notifications} onPageChange={next=>changePage('notifications',next)}/>}
+        {activePage==='Notifications'&&<Notifications user={user} data={data} run={run} notify={notify} onUnreadCountChange={setChatUnreadCount} setPage={setPage} notificationUnreadCount={notificationUnreadCount} chatUnreadCount={chatUnreadCount} pagination={pagination.notifications} onPageChange={next=>changePage('notifications',next)}/>}
         {activePage==='Account Security'&&<ChangePassword user={user} onChanged={onPasswordChanged} onProfileUpdated={profile=>{onUserUpdate(profile);sessionStorage.setItem('jm_user',JSON.stringify(profile));}} onLogout={onLogout}/>}
       </>}
       <footer className="page-footer"><span>© {new Date().getFullYear()} JT Transfer</span><span>Created by Alhassan Trawally</span><span>Version 1.0.0</span></footer>
@@ -550,7 +550,7 @@ function Workspace({user,onUserUpdate,page,setPage,mobileOpen,setMobileOpen,onLo
     </main>
     {isApproved&&<nav className="mobile-bottom-nav" aria-label={t('Mobile navigation')}>
       {mobilePrimaryItems.map(([label,IconComp])=>{
-        const active=label==='More'?mobileOpen:(label==='Notifications'?activePage==='Notifications':activePage===label);
+        const active=label==='More'?mobileOpen:activePage===label;
         return <button type="button" key={label} className={active?'active':''} aria-current={active&&label!== 'More'?'page':undefined} onClick={()=>{
           if(label==='More'){setMobileOpen(open=>!open);return;}
           setPage(label);setMobileOpen(false);
@@ -1183,7 +1183,7 @@ function Notifications({user,data,run,notify,onUnreadCountChange,setPage,initial
     if(!notification.readAt)void run(()=>patch(`/notifications/${notification._id}/read`));
     const title=String(notification.title||'').toLowerCase();
     if(notification.type==='CHAT'||title.includes('chat')||title.includes('message')){
-      setPage('Chats');
+      setTab('chats');
       return;
     }
     if(notification.type==='WALLET_FUNDING'||title.includes('funding')||title.includes('wallet')){
